@@ -156,6 +156,27 @@
   }
   .heatcell:hover{outline:1px solid var(--brass);}
 
+  .ovh-wrap{overflow-x:auto;padding-bottom:6px;}
+  .ovh-grid{display:grid;gap:2px;min-width:640px;}
+  .ovh-corner{}
+  .ovh-daylabel{font-size:10.5px;color:var(--paper-dim);text-align:center;padding:4px 2px;writing-mode:horizontal-tb;}
+  .ovh-daylabel b{display:block;color:var(--paper);font-size:12px;}
+  .ovh-hourlabel{font-size:10px;color:var(--paper-dim);text-align:right;padding-right:6px;white-space:nowrap;align-self:center;}
+  .ovh-cell{
+    border-radius:2px;cursor:pointer;min-height:20px;border:1px solid rgba(0,0,0,0.15);
+    transition:outline .1s ease;
+  }
+  .ovh-cell:hover{outline:1px solid var(--brass);z-index:2;position:relative;}
+  .ovh-legend{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--paper-dim);margin-top:10px;}
+  .ovh-legend .swatch{width:14px;height:14px;border-radius:2px;display:inline-block;}
+  .ovh-popover{
+    position:absolute;background:var(--ink);border:1px solid var(--brass-dim);padding:10px 12px;
+    border-radius:var(--radius);font-size:12px;color:var(--paper);z-index:60;box-shadow:0 8px 20px rgba(0,0,0,0.5);
+    max-width:220px;
+  }
+  .ovh-popover .t{color:var(--brass);font-weight:600;margin-bottom:4px;font-size:11.5px;}
+  .ovh-popover button{margin-top:8px;}
+
   .tooltip{
     position:fixed;background:var(--ink);border:1px solid var(--brass-dim);padding:8px 11px;
     border-radius:var(--radius);font-size:12px;color:var(--paper);max-width:240px;z-index:50;
@@ -260,7 +281,7 @@
       <div class="pagehead">
         <div>
           <h2>My Availability</h2>
-          <div class="desc">Pick your name and mark yourself free, not free, or joining late for each upcoming slot. No login needed — this updates the shared schedule directly.</div>
+          <div class="desc">Pick your name, then add the windows of time you're free over the coming weeks — any dates, any hours. No login needed — this updates the shared schedule directly.</div>
         </div>
         <div class="field" style="max-width:220px;">
           <label>Your display timezone</label>
@@ -278,10 +299,28 @@
         <div class="empty" id="myNameEmpty" style="display:none;">No players on the roster yet — ask an officer to add you first.</div>
       </div>
 
-      <div class="panel" id="mySlotsPanel" style="display:none;">
-        <h3>Your slots</h3>
-        <div id="mySlotsGrid" style="display:flex;flex-direction:column;gap:8px;margin-top:10px;"></div>
-        <div class="empty" id="mySlotsEmpty" style="display:none;">No upcoming slots have been added yet — check back once an officer posts one.</div>
+      <div class="panel" id="myRangePanel" style="display:none;">
+        <h3>Add a free window</h3>
+        <div class="field-row">
+          <div class="field"><label>Date</label><input type="date" id="myDate"></div>
+          <div class="field"><label>From</label><input type="time" id="myStart"></div>
+          <div class="field"><label>To</label><input type="time" id="myEnd"></div>
+        </div>
+        <div class="btn-row">
+          <button class="btn" id="addRangeBtn">Add this window</button>
+          <button class="btn gold" id="alwaysFreeBtn">I'm free at any time</button>
+        </div>
+        <div class="flag ok" id="alwaysFreeFlag" style="display:none;margin-top:10px;">You're marked as free at any time — no need to add specific windows. <span style="text-decoration:underline;cursor:pointer;" id="undoAlwaysFree">Undo this</span></div>
+
+        <h3 style="margin-top:20px;">Your submitted windows</h3>
+        <div id="myRangesList" style="display:flex;flex-direction:column;gap:6px;margin-top:8px;"></div>
+        <div class="empty" id="myRangesEmpty" style="display:none;">No windows added yet.</div>
+      </div>
+
+      <div class="panel">
+        <h3>Best overlapping times, this group</h3>
+        <div class="desc" style="margin-bottom:0;">Darker = more people free. Based on everyone's submitted windows and always-free players.</div>
+        <div id="overlapHeatmapPublic" style="margin-top:12px;"></div>
       </div>
     </section>
 
@@ -352,6 +391,12 @@
       </div>
 
       <div class="panel">
+        <h3>Best overlapping times</h3>
+        <div class="desc" style="margin-bottom:0;">Built from everyone's submitted windows on the My Availability tab. Click a cell to see who's free, or create a run slot right there.</div>
+        <div id="overlapHeatmapAdmin" style="margin-top:12px;"></div>
+      </div>
+
+      <div class="panel">
         <h3>Add a slot</h3>
         <div class="field-row">
           <div class="field"><label>Date</label><input type="date" id="slotDate"></div>
@@ -362,10 +407,10 @@
       </div>
 
       <div class="panel">
-        <h3>Availability heatmap</h3>
-        <div class="desc" style="margin-bottom:0;">Darker = more players free. Click a slot below to mark attendance.</div>
+        <h3>Your run slots</h3>
+        <div class="desc" style="margin-bottom:0;">Slots you've actually created for lineup generation. Availability is auto-filled from submitted windows — click one to fine-tune or override anyone manually.</div>
         <div class="heatgrid" id="heatGrid"></div>
-        <div class="empty" id="heatEmpty" style="display:none;">Add some slots to see the heatmap.</div>
+        <div class="empty" id="heatEmpty" style="display:none;">Add a slot above to see it here.</div>
       </div>
 
       <div class="panel" id="slotDetailPanel" style="display:none;">
@@ -488,7 +533,7 @@ const FIREBASE_CONFIG = {
    guild members. Don't reuse a password you care about elsewhere.
    ================================================================ */
 const ADMIN_LOGINS = {
-  "admin": "ninelives",
+  "admin": "changeme123",
 };
 
 
@@ -529,7 +574,7 @@ function loadData(){
     const raw = localStorage.getItem(STORE_KEY);
     if(raw) return JSON.parse(raw);
   }catch(e){}
-  return {players:[], slots:[], comps:[], displayTz:'Asia/Singapore'};
+  return {players:[], slots:[], comps:[], availability:[], displayTz:'Asia/Singapore'};
 }
 function saveData(){
   localStorage.setItem(STORE_KEY, JSON.stringify(DATA));
@@ -559,7 +604,7 @@ function initSync(){
   setSyncBadge('live');
   db.collection('towerOps').doc('sharedData').onSnapshot(snap=>{
     if(snap.exists){
-      DATA = Object.assign({players:[], slots:[], comps:[], displayTz:'Asia/Singapore'}, snap.data());
+      DATA = Object.assign({players:[], slots:[], comps:[], availability:[], displayTz:'Asia/Singapore'}, snap.data());
     } else if(!firstSnapshotReceived){
       // first ever load with a fresh Firestore project — seed it with whatever's local
       db.collection('towerOps').doc('sharedData').set(DATA);
@@ -781,24 +826,37 @@ function fmtInTz(iso, tz){
   return d.toLocaleString('en-GB', {timeZone:tz, weekday:'short', day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit', hour12:false});
 }
 
+// Convert a wall-clock date+time in an arbitrary IANA timezone to a true UTC ISO string.
+function zonedToUtcIso(date, time, tz){
+  const naive = new Date(`${date}T${time}:00`);
+  const tzGuess = new Date(naive.toLocaleString('en-US', {timeZone:tz}));
+  const trueUtc = new Date(naive.getTime() + (naive.getTime() - tzGuess.getTime()));
+  return trueUtc.toISOString();
+}
+
+// Players auto-eligible for a given [startIso, endIso) window, from submitted ranges + always-available.
+function playersCoveringWindow(startIso, endIso){
+  const start = new Date(startIso).getTime();
+  const end = new Date(endIso).getTime();
+  return DATA.players.filter(p=>{
+    if(p.alwaysAvailable) return true;
+    return DATA.availability.some(r=> r.playerId===p.id && new Date(r.startUtc).getTime()<=start && new Date(r.endUtc).getTime()>=end);
+  }).map(p=>p.id);
+}
+
 document.getElementById('addSlotBtn').addEventListener('click', ()=>{
   const date = document.getElementById('slotDate').value;
   const time = document.getElementById('slotTime').value;
   const dur = parseInt(document.getElementById('slotDur').value)||60;
   if(!date || !time){ alert('Pick a date and time.'); return; }
   const tz = tzSel.value;
-  // Build an ISO-ish local string, then determine the UTC offset for that tz at that moment via Intl trick
-  const naive = new Date(`${date}T${time}:00`);
-  // Compute offset between naive (interpreted as local browser tz) and target tz, then adjust
-  const utcGuess = new Date(naive.toLocaleString('en-US', {timeZone:'UTC'}));
-  const tzGuess = new Date(naive.toLocaleString('en-US', {timeZone:tz}));
-  const offsetMs = naive.getTime() - (tzGuess.getTime() - utcGuess.getTime());
-  const trueUtc = new Date(naive.getTime() + (naive.getTime() - tzGuess.getTime()));
+  const startIso = zonedToUtcIso(date, time, tz);
+  const endIso = new Date(new Date(startIso).getTime() + dur*60000).toISOString();
   DATA.slots.push({
     id: uid(),
-    iso: trueUtc.toISOString(),
+    iso: startIso,
     durationMin: dur,
-    available: DATA.players.filter(p=>p.alwaysAvailable).map(p=>p.id),
+    available: playersCoveringWindow(startIso, endIso),
     lateJoiners: [],
   });
   saveData();
@@ -808,6 +866,7 @@ document.getElementById('addSlotBtn').addEventListener('click', ()=>{
 
 let openSlotId = null;
 function renderSchedule(){
+  if(typeof renderOverlapHeatmap === 'function') renderOverlapHeatmap('overlapHeatmapAdmin', true);
   const tz = tzSel.value;
   const grid = document.getElementById('heatGrid');
   grid.innerHTML='';
@@ -894,54 +953,188 @@ function renderMyAvailability(){
 
   nameSel.onchange = ()=>{
     localStorage.setItem(MY_NAME_KEY, nameSel.value);
-    renderMySlots();
+    renderMyRanges();
   };
-  renderMySlots();
+  renderMyRanges();
+  renderOverlapHeatmap('overlapHeatmapPublic', false);
 }
 
-function renderMySlots(){
+function renderMyRanges(){
   const pid = document.getElementById('myName').value;
-  const panel = document.getElementById('mySlotsPanel');
-  const grid = document.getElementById('mySlotsGrid');
+  const panel = document.getElementById('myRangePanel');
   if(!pid){ panel.style.display='none'; return; }
   panel.style.display='block';
   const player = DATA.players.find(p=>p.id===pid);
-  if(!player){ panel.style.display='none'; return; }
+  if(!player) { panel.style.display='none'; return; }
+
+  document.getElementById('alwaysFreeFlag').style.display = player.alwaysAvailable ? 'block' : 'none';
+  document.querySelector('#myRangePanel .field-row').style.display = player.alwaysAvailable ? 'none' : 'flex';
+  document.getElementById('addRangeBtn').style.display = player.alwaysAvailable ? 'none' : 'inline-block';
+  document.getElementById('alwaysFreeBtn').style.display = player.alwaysAvailable ? 'none' : 'inline-block';
+
   const tz = tzSelPublic.value || DATA.displayTz || 'Asia/Singapore';
-  const sorted = DATA.slots.slice().sort((a,b)=>new Date(a.iso)-new Date(b.iso));
-  document.getElementById('mySlotsEmpty').style.display = sorted.length ? 'none' : 'block';
-  grid.innerHTML = '';
-  sorted.forEach(slot=>{
-    if(!slot.lateJoiners) slot.lateJoiners = [];
-    const isFull = player.alwaysAvailable || (slot.available||[]).includes(pid);
-    const isLate = !isFull && (slot.lateJoiners||[]).includes(pid);
-    const locked = player.alwaysAvailable;
-    const row = document.createElement('div');
-    row.className = 'avail-item' + (isFull||isLate?' checked':'') + (locked?' locked':'');
-    row.innerHTML = `<span>${fmtInTz(slot.iso, tz)}${locked?' (always free)':''}</span>
-      <div class="state-toggle" data-slotid="${slot.id}">
-        <div class="state-btn ${!isFull&&!isLate?'on-full':''} ${locked?'disabled':''}" data-state="none">Not free</div>
-        <div class="state-btn ${isFull?'on-full':''} ${locked?'disabled':''}" data-state="full">Free</div>
-        <div class="state-btn ${isLate?'on-late':''} ${locked?'disabled':''}" data-state="late">Joins late</div>
-      </div>`;
-    grid.appendChild(row);
-  });
-  grid.querySelectorAll('.state-btn:not(.disabled)').forEach(btn=>{
-    btn.addEventListener('click', ()=>{
-      const slotId = btn.parentElement.dataset.slotid;
-      const slot = DATA.slots.find(s=>s.id===slotId);
-      if(!slot) return;
-      const state = btn.dataset.state;
-      const fullSet = new Set(slot.available||[]);
-      const lateSet = new Set(slot.lateJoiners||[]);
-      fullSet.delete(pid); lateSet.delete(pid);
-      if(state==='full') fullSet.add(pid);
-      if(state==='late') lateSet.add(pid);
-      slot.available = Array.from(fullSet);
-      slot.lateJoiners = Array.from(lateSet);
+  const list = document.getElementById('myRangesList');
+  const mine = DATA.availability.filter(r=>r.playerId===pid).sort((a,b)=>new Date(a.startUtc)-new Date(b.startUtc));
+  document.getElementById('myRangesEmpty').style.display = (mine.length || player.alwaysAvailable) ? 'none' : 'block';
+  list.innerHTML = mine.map(r=>{
+    const startStr = fmtInTz(r.startUtc, tz);
+    const endStr = new Date(r.endUtc).toLocaleString('en-GB',{timeZone:tz, hour:'2-digit', minute:'2-digit', hour12:false});
+    return `<div class="avail-item checked" style="cursor:default;">
+      <span>${startStr} – ${endStr}</span>
+      <button class="rowbtn del" data-rangeid="${r.id}">remove</button>
+    </div>`;
+  }).join('');
+  list.querySelectorAll('[data-rangeid]').forEach(b=>{
+    b.addEventListener('click', ()=>{
+      DATA.availability = DATA.availability.filter(r=>r.id!==b.dataset.rangeid);
       saveData();
-      renderMySlots();
+      renderMyRanges();
+      renderOverlapHeatmap('overlapHeatmapPublic', false);
       renderSchedule();
+    });
+  });
+}
+
+document.getElementById('addRangeBtn').addEventListener('click', ()=>{
+  const pid = document.getElementById('myName').value;
+  if(!pid){ alert('Select your name first.'); return; }
+  const date = document.getElementById('myDate').value;
+  const start = document.getElementById('myStart').value;
+  const end = document.getElementById('myEnd').value;
+  if(!date || !start || !end){ alert('Fill in the date and both times.'); return; }
+  const tz = tzSelPublic.value || DATA.displayTz || 'Asia/Singapore';
+  const startUtc = zonedToUtcIso(date, start, tz);
+  let endUtc = zonedToUtcIso(date, end, tz);
+  if(new Date(endUtc) <= new Date(startUtc)){
+    // crosses midnight — treat "to" as the next day
+    endUtc = new Date(new Date(endUtc).getTime() + 24*3600000).toISOString();
+  }
+  DATA.availability.push({ id: uid(), playerId: pid, startUtc, endUtc });
+  saveData();
+  document.getElementById('myStart').value=''; document.getElementById('myEnd').value='';
+  renderMyRanges();
+  renderOverlapHeatmap('overlapHeatmapPublic', false);
+  renderSchedule();
+});
+
+document.getElementById('alwaysFreeBtn').addEventListener('click', ()=>{
+  const pid = document.getElementById('myName').value;
+  if(!pid){ alert('Select your name first.'); return; }
+  const player = DATA.players.find(p=>p.id===pid);
+  if(!player) return;
+  player.alwaysAvailable = true;
+  saveData();
+  renderMyRanges();
+  renderRoster();
+  renderOverlapHeatmap('overlapHeatmapPublic', false);
+  renderSchedule();
+});
+document.getElementById('undoAlwaysFree').addEventListener('click', ()=>{
+  const pid = document.getElementById('myName').value;
+  const player = DATA.players.find(p=>p.id===pid);
+  if(!player) return;
+  player.alwaysAvailable = false;
+  saveData();
+  renderMyRanges();
+  renderRoster();
+  renderOverlapHeatmap('overlapHeatmapPublic', false);
+  renderSchedule();
+});
+
+/* ---------------- Overlap heatmap (drives "best timings") ---------------- */
+const OVH_DAYS = 14;
+const OVH_START_HOUR = 8;   // 8am
+const OVH_END_HOUR = 26;    // 2am next day (24+2)
+
+function buildOverlapData(){
+  const tz = (typeof tzSelPublic!=='undefined' && tzSelPublic.value) || DATA.displayTz || 'Asia/Singapore';
+  const days = [];
+  const now = new Date();
+  for(let i=0;i<OVH_DAYS;i++){
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate()+i);
+    days.push(d);
+  }
+  const hours = [];
+  for(let h=OVH_START_HOUR; h<OVH_END_HOUR; h++) hours.push(h);
+
+  // for each day+hour bucket, compute the UTC instant window and who covers it
+  const grid = days.map(day=>{
+    const y = day.getFullYear(), m = String(day.getMonth()+1).padStart(2,'0'), d = String(day.getDate()).padStart(2,'0');
+    const dateStr = `${y}-${m}-${d}`;
+    return hours.map(h=>{
+      const hh = String(h%24).padStart(2,'0');
+      const bucketDateStr = h>=24 ? (()=>{ const nd=new Date(day); nd.setDate(nd.getDate()+1); return `${nd.getFullYear()}-${String(nd.getMonth()+1).padStart(2,'0')}-${String(nd.getDate()).padStart(2,'0')}`; })() : dateStr;
+      const startIso = zonedToUtcIso(bucketDateStr, `${hh}:00`, tz);
+      const endIso = new Date(new Date(startIso).getTime()+3600000).toISOString();
+      const names = playersCoveringWindow(startIso, endIso).map(id=>DATA.players.find(p=>p.id===id)?.name).filter(Boolean);
+      return { startIso, endIso, names };
+    });
+  });
+  return { days, hours, grid, dateStr: (day)=>`${day.getFullYear()}-${String(day.getMonth()+1).padStart(2,'0')}-${String(day.getDate()).padStart(2,'0')}` };
+}
+
+function renderOverlapHeatmap(containerId, adminMode){
+  const el = document.getElementById(containerId);
+  if(!el) return;
+  if(DATA.players.length===0){ el.innerHTML = '<div class="empty">Add players to the roster first.</div>'; return; }
+  const { days, hours, grid } = buildOverlapData();
+  const maxCount = Math.max(1, DATA.players.length);
+  const tz = (typeof tzSelPublic!=='undefined' && tzSelPublic.value) || DATA.displayTz || 'Asia/Singapore';
+
+  let html = `<div class="ovh-wrap"><div class="ovh-grid" style="grid-template-columns:56px repeat(${days.length}, minmax(38px,1fr));">`;
+  html += `<div class="ovh-corner"></div>`;
+  days.forEach(d=>{
+    const label = d.toLocaleDateString('en-GB', {weekday:'short', day:'2-digit', month:'short'});
+    html += `<div class="ovh-daylabel"><b>${label.split(' ')[0]}</b>${label.slice(label.indexOf(' '))}</div>`;
+  });
+  hours.forEach((h, hi)=>{
+    const hh = h%24;
+    html += `<div class="ovh-hourlabel">${String(hh).padStart(2,'0')}:00</div>`;
+    days.forEach((d, di)=>{
+      const cell = grid[di][hi];
+      const count = cell.names.length;
+      const intensity = Math.min(1, count/maxCount);
+      const bg = count===0 ? 'transparent' : `rgba(47,111,94,${0.12+intensity*0.75})`;
+      html += `<div class="ovh-cell" style="background:${bg};" data-di="${di}" data-hi="${hi}" title="${count} free"></div>`;
+    });
+  });
+  html += `</div></div>`;
+  html += `<div class="ovh-legend"><span class="swatch" style="background:transparent;border:1px solid var(--line-strong);"></span>none free<span class="swatch" style="background:rgba(47,111,94,0.3);margin-left:10px;"></span>some<span class="swatch" style="background:rgba(47,111,94,0.85);margin-left:10px;"></span>most/all free — click a cell to see who, or (as admin) schedule a run there</div>`;
+  el.innerHTML = html;
+
+  el.querySelectorAll('.ovh-cell').forEach(c=>{
+    c.addEventListener('click', (ev)=>{
+      document.querySelectorAll('.ovh-popover').forEach(p=>p.remove());
+      const di = parseInt(c.dataset.di), hi = parseInt(c.dataset.hi);
+      const cell = grid[di][hi];
+      const pop = document.createElement('div');
+      pop.className = 'ovh-popover';
+      const rect = c.getBoundingClientRect();
+      pop.style.left = (window.scrollX + rect.left) + 'px';
+      pop.style.top = (window.scrollY + rect.bottom + 4) + 'px';
+      const timeLabel = fmtInTz(cell.startIso, tz);
+      pop.innerHTML = `<div class="t">${timeLabel} — ${cell.names.length} free</div>` +
+        (cell.names.length ? cell.names.join(', ') : 'Nobody free yet') +
+        (adminMode ? `<div><button class="btn gold" id="ovhCreateSlot" style="font-size:11px;padding:6px 10px;">Create run slot here</button></div>` : '');
+      document.body.appendChild(pop);
+      if(adminMode){
+        document.getElementById('ovhCreateSlot').addEventListener('click', ()=>{
+          const d = new Date(cell.startIso);
+          const localStr = d.toLocaleString('en-US',{timeZone:tz, hour12:false, year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+          const [datePart, timePart] = localStr.split(', ');
+          const [mo,da,yr] = datePart.split('/');
+          document.getElementById('slotDate').value = `${yr}-${mo}-${da}`;
+          document.getElementById('slotTime').value = timePart;
+          pop.remove();
+          document.getElementById('slotDate').scrollIntoView({behavior:'smooth', block:'center'});
+        });
+      }
+      setTimeout(()=>{
+        document.addEventListener('click', function closePop(ev2){
+          if(!pop.contains(ev2.target) && ev2.target!==c){ pop.remove(); document.removeEventListener('click', closePop); }
+        });
+      },0);
+      ev.stopPropagation();
     });
   });
 }
@@ -1261,7 +1454,7 @@ document.getElementById('importFile').addEventListener('change', (e)=>{
     try{
       const parsed = JSON.parse(reader.result);
       if(confirm('This will replace all current data with the imported file. Continue?')){
-        DATA = Object.assign({players:[],slots:[],comps:[],displayTz:'Asia/Singapore'}, parsed);
+        DATA = Object.assign({players:[],slots:[],comps:[],availability:[],displayTz:'Asia/Singapore'}, parsed);
         saveData();
         tzSel.value = DATA.displayTz;
         tzSelPublic.value = DATA.displayTz;
