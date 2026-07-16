@@ -1789,7 +1789,24 @@ function openSlot(id){
   const wrap = document.getElementById('availGrid');
   wrap.innerHTML='';
   const tz = tzSel.value;
-  DATA.players.slice().sort((a,b)=>a.name.localeCompare(b.name)).forEach(p=>{
+  const statusRank = (p) => {
+    if(p.alwaysAvailable || (slot.available||[]).includes(p.id)) return 0;
+    if((slot.lateJoiners||[]).includes(p.id)) return 1;
+    if((slot.earlyLeavers||[]).includes(p.id)) return 2;
+    return 3;
+  };
+  const statusLabel = ['FREE', 'JOINS LATE', 'LEAVES EARLY', 'NOT FREE'];
+  let lastRank = null;
+  DATA.players.slice().sort((a,b)=> statusRank(a)-statusRank(b) || a.name.localeCompare(b.name)).forEach(p=>{
+    const rank = statusRank(p);
+    if(rank !== lastRank){
+      lastRank = rank;
+      const count = DATA.players.filter(pp=>statusRank(pp)===rank).length;
+      const header = document.createElement('div');
+      header.style.cssText = 'grid-column:1/-1;font-size:10.5px;letter-spacing:0.08em;color:var(--paper-dim);margin-top:10px;padding-bottom:2px;border-bottom:1px solid var(--line);';
+      header.textContent = `${statusLabel[rank]} (${count})`;
+      wrap.appendChild(header);
+    }
     const isFull = p.alwaysAvailable || (slot.available||[]).includes(p.id);
     const isLate = !isFull && (slot.lateJoiners||[]).includes(p.id);
     const isEarly = !isFull && (slot.earlyLeavers||[]).includes(p.id);
@@ -2190,10 +2207,19 @@ function generateLineup(){
 
   const availIds = new Set([...(slot.available||[]), ...DATA.players.filter(p=>p.alwaysAvailable).map(p=>p.id)]);
   const availPlayers = DATA.players.filter(p=>availIds.has(p.id));
+  const lateSet = new Set(slot.lateJoiners||[]);
+  const earlySet = new Set(slot.earlyLeavers||[]);
+  // Tiered candidate pool: fully-free people first, then late-joiners, then early-leavers —
+  // so the generator fills gaps with partial-availability people automatically instead of
+  // leaving slots empty and making you manually dig through separate lists.
+  const allCandidates = DATA.players.filter(p=> availIds.has(p.id) || lateSet.has(p.id) || earlySet.has(p.id));
+  const tierOf = (p) => availIds.has(p.id) ? 0 : (lateSet.has(p.id) ? 1 : 2);
 
   const used = new Set();
   const pick = (pool, n, roleId) => {
     const eligible = pool.filter(p=>!used.has(p.id)).slice().sort((a,b)=>{
+      const tierDiff = tierOf(a) - tierOf(b);
+      if(tierDiff !== 0) return tierDiff;
       const aPrim = isPrimaryForRole(a, roleId) ? 0 : 1;
       const bPrim = isPrimaryForRole(b, roleId) ? 0 : 1;
       if(aPrim !== bPrim) return aPrim - bPrim;
@@ -2209,15 +2235,15 @@ function generateLineup(){
     for(let i=0;i<target;i++) rows.push({role:label, roleKey, playerId: list[i] ? list[i].id : null});
   };
 
-  const healers = pick(availPlayers.filter(p=>isEligibleForRole(p,'healer')), comp.healer, 'healer');
+  const healers = pick(allCandidates.filter(p=>isEligibleForRole(p,'healer')), comp.healer, 'healer');
   addRows('Healer','healer', healers, comp.healer);
-  const tanks = pick(availPlayers.filter(p=>isEligibleForRole(p,'tank')), comp.tank, 'tank');
+  const tanks = pick(allCandidates.filter(p=>isEligibleForRole(p,'tank')), comp.tank, 'tank');
   addRows('Tank','tank', tanks, comp.tank);
-  const debuffers = pick(availPlayers.filter(p=>isEligibleForRole(p,'debuff')), comp.debuffIdeal, 'debuff');
+  const debuffers = pick(allCandidates.filter(p=>isEligibleForRole(p,'debuff')), comp.debuffIdeal, 'debuff');
   addRows('Debuff','debuff', debuffers, Math.max(comp.debuffMin, debuffers.length));
   const filledSoFar = healers.length+tanks.length+debuffers.length;
   const dpsNeeded = Math.max(0, comp.team - filledSoFar);
-  const dps = pick(availPlayers.filter(p=>isEligibleForRole(p,'dps')), dpsNeeded, 'dps');
+  const dps = pick(allCandidates.filter(p=>isEligibleForRole(p,'dps')), dpsNeeded, 'dps');
   addRows('DPS','dps', dps, dpsNeeded);
 
   currentLineup = { slotId: slot.id, compId: comp.id, rows };
@@ -2283,6 +2309,15 @@ function renderLineupUI(){
   html += '</div>';
 
   const assignedIds = new Set(currentLineup.rows.filter(r=>r.playerId).map(r=>r.playerId));
+  const usedLate = currentLineup.rows.filter(r=>r.playerId && lateJoinerIds.has(r.playerId));
+  const usedEarly = currentLineup.rows.filter(r=>r.playerId && earlyLeaverIds.has(r.playerId));
+  let noteHtml = '';
+  if(usedLate.length || usedEarly.length){
+    const bits = [];
+    if(usedLate.length) bits.push(`${usedLate.length} joining late`);
+    if(usedEarly.length) bits.push(`${usedEarly.length} leaving early`);
+    noteHtml = `<div class="flag warn" style="border-color:var(--brass-dim);background:rgba(201,162,74,0.08);color:var(--brass);">This lineup includes ${bits.join(' and ')} — check the dropdown labels above for exact times, or swap them out if you'd rather leave those slots empty.</div>`;
+  }
   const warnings = [];
   const countFilled = (roleKey, target) => currentLineup.rows.filter(r=>r.roleKey===roleKey && r.playerId).length;
   if(comp.healer>0 && countFilled('healer',comp.healer) < comp.healer) warnings.push(`Only ${countFilled('healer',comp.healer)}/${comp.healer} healer slot(s) filled.`);
@@ -2304,6 +2339,7 @@ function renderLineupUI(){
     }
   }
 
+  html += noteHtml;
   html += warnings.length
     ? `<div class="flag warn"><b>Flagged:</b><br>${warnings.join('<br>')}</div>`
     : `<div class="flag ok">Full team, comp requirements met.</div>`;
