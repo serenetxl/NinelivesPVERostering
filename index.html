@@ -333,6 +333,15 @@
         </div>
       </div>
 
+      <div class="panel" id="oneTimeLoadPanel">
+        <h3>Load spreadsheet availability (one-time)</h3>
+        <div class="desc" style="margin-bottom:10px;">Loads the 135 windows pulled from the guild's when2meet spreadsheet — replacing any availability you keyed in manually. This also adds iLYa (Healer) to the roster if he isn't already on it. Runs once, then disappears.</div>
+        <div class="btn-row">
+          <button class="btn danger" id="loadSpreadsheetBtn">Erase manual entries &amp; load spreadsheet data</button>
+        </div>
+        <div id="loadSpreadsheetResult" style="margin-top:10px;"></div>
+      </div>
+
       <div class="panel">
         <h3 id="rosterFormTitle">Add player</h3>
         <div class="field-row">
@@ -374,16 +383,6 @@
           <tbody id="rosterBody"></tbody>
         </table>
         <div class="empty" id="rosterEmpty" style="display:none;">No players yet — add your first one above.</div>
-      </div>
-
-      <div class="panel">
-        <h3>Bulk import availability</h3>
-        <div class="desc" style="margin-bottom:10px;">Paste a JSON array of <span class="mono">{name, startUtc, endUtc}</span> windows — matched to existing players by name. This <b>replaces every submitted availability window</b> currently in the system (roster, comps, and run slots are untouched).</div>
-        <textarea id="bulkAvailInput" style="min-height:120px;font-family:'JetBrains Mono',monospace;font-size:11.5px;width:100%;" placeholder='[{"name":"Gaia","startUtc":"2026-07-16T08:00:00.000Z","endUtc":"2026-07-16T14:00:00.000Z"}, ...]'></textarea>
-        <div class="btn-row" style="margin-top:10px;">
-          <button class="btn danger" id="bulkAvailBtn">Erase existing &amp; replace with this</button>
-        </div>
-        <div id="bulkAvailResult" style="margin-top:10px;"></div>
       </div>
     </section>
 
@@ -546,6 +545,686 @@ const ADMIN_LOGINS = {
   "admin": "ninelives",
 };
 
+/* One-time seed data pulled from the guild's when2meet spreadsheet (Jul 16-23 2026 window).
+   Used by the "Load spreadsheet availability" button on the Roster tab, then no longer needed. */
+const SPREADSHEET_AVAILABILITY_DATA = [
+{
+"name": "AutisticPickle",
+"startUtc": "2026-07-16T01:00:00.000Z",
+"endUtc": "2026-07-16T11:15:00.000Z"
+},
+{
+"name": "AutisticPickle",
+"startUtc": "2026-07-16T13:15:00.000Z",
+"endUtc": "2026-07-16T13:30:00.000Z"
+},
+{
+"name": "AutisticPickle",
+"startUtc": "2026-07-17T01:00:00.000Z",
+"endUtc": "2026-07-17T11:15:00.000Z"
+},
+{
+"name": "AutisticPickle",
+"startUtc": "2026-07-18T01:00:00.000Z",
+"endUtc": "2026-07-18T11:15:00.000Z"
+},
+{
+"name": "AutisticPickle",
+"startUtc": "2026-07-19T01:00:00.000Z",
+"endUtc": "2026-07-19T11:15:00.000Z"
+},
+{
+"name": "AutisticPickle",
+"startUtc": "2026-07-20T01:00:00.000Z",
+"endUtc": "2026-07-20T11:15:00.000Z"
+},
+{
+"name": "AutisticPickle",
+"startUtc": "2026-07-21T01:00:00.000Z",
+"endUtc": "2026-07-21T11:15:00.000Z"
+},
+{
+"name": "AutisticPickle",
+"startUtc": "2026-07-22T01:00:00.000Z",
+"endUtc": "2026-07-22T11:15:00.000Z"
+},
+{
+"name": "AutisticPickle",
+"startUtc": "2026-07-23T01:00:00.000Z",
+"endUtc": "2026-07-23T11:15:00.000Z"
+},
+{
+"name": "Deker",
+"startUtc": "2026-07-16T09:15:00.000Z",
+"endUtc": "2026-07-16T09:45:00.000Z"
+},
+{
+"name": "Deker",
+"startUtc": "2026-07-17T07:15:00.000Z",
+"endUtc": "2026-07-17T12:30:00.000Z"
+},
+{
+"name": "Deker",
+"startUtc": "2026-07-18T07:15:00.000Z",
+"endUtc": "2026-07-18T12:30:00.000Z"
+},
+{
+"name": "DeathRomance",
+"startUtc": "2026-07-16T03:00:00.000Z",
+"endUtc": "2026-07-16T04:00:00.000Z"
+},
+{
+"name": "DeathRomance",
+"startUtc": "2026-07-16T07:00:00.000Z",
+"endUtc": "2026-07-16T10:00:00.000Z"
+},
+{
+"name": "DeathRomance",
+"startUtc": "2026-07-16T14:00:00.000Z",
+"endUtc": "2026-07-16T16:00:00.000Z"
+},
+{
+"name": "DeathRomance",
+"startUtc": "2026-07-17T03:00:00.000Z",
+"endUtc": "2026-07-17T04:00:00.000Z"
+},
+{
+"name": "DeathRomance",
+"startUtc": "2026-07-17T07:00:00.000Z",
+"endUtc": "2026-07-17T10:00:00.000Z"
+},
+{
+"name": "DeathRomance",
+"startUtc": "2026-07-17T13:00:00.000Z",
+"endUtc": "2026-07-17T16:00:00.000Z"
+},
+{
+"name": "DeathRomance",
+"startUtc": "2026-07-18T03:00:00.000Z",
+"endUtc": "2026-07-18T04:00:00.000Z"
+},
+{
+"name": "DeathRomance",
+"startUtc": "2026-07-18T12:30:00.000Z",
+"endUtc": "2026-07-18T16:00:00.000Z"
+},
+{
+"name": "DeathRomance",
+"startUtc": "2026-07-19T03:00:00.000Z",
+"endUtc": "2026-07-19T04:00:00.000Z"
+},
+{
+"name": "DeathRomance",
+"startUtc": "2026-07-19T14:00:00.000Z",
+"endUtc": "2026-07-19T16:00:00.000Z"
+},
+{
+"name": "DeathRomance",
+"startUtc": "2026-07-20T03:00:00.000Z",
+"endUtc": "2026-07-20T04:00:00.000Z"
+},
+{
+"name": "DeathRomance",
+"startUtc": "2026-07-20T07:00:00.000Z",
+"endUtc": "2026-07-20T10:00:00.000Z"
+},
+{
+"name": "DeathRomance",
+"startUtc": "2026-07-20T14:00:00.000Z",
+"endUtc": "2026-07-20T16:00:00.000Z"
+},
+{
+"name": "DeathRomance",
+"startUtc": "2026-07-21T03:00:00.000Z",
+"endUtc": "2026-07-21T04:00:00.000Z"
+},
+{
+"name": "DeathRomance",
+"startUtc": "2026-07-21T07:00:00.000Z",
+"endUtc": "2026-07-21T10:00:00.000Z"
+},
+{
+"name": "DeathRomance",
+"startUtc": "2026-07-21T14:00:00.000Z",
+"endUtc": "2026-07-21T16:00:00.000Z"
+},
+{
+"name": "DeathRomance",
+"startUtc": "2026-07-22T03:00:00.000Z",
+"endUtc": "2026-07-22T04:00:00.000Z"
+},
+{
+"name": "DeathRomance",
+"startUtc": "2026-07-22T07:00:00.000Z",
+"endUtc": "2026-07-22T10:00:00.000Z"
+},
+{
+"name": "DeathRomance",
+"startUtc": "2026-07-22T14:00:00.000Z",
+"endUtc": "2026-07-22T16:00:00.000Z"
+},
+{
+"name": "DeathRomance",
+"startUtc": "2026-07-23T03:00:00.000Z",
+"endUtc": "2026-07-23T04:00:00.000Z"
+},
+{
+"name": "DeathRomance",
+"startUtc": "2026-07-23T07:00:00.000Z",
+"endUtc": "2026-07-23T10:00:00.000Z"
+},
+{
+"name": "DeathRomance",
+"startUtc": "2026-07-23T14:00:00.000Z",
+"endUtc": "2026-07-23T16:00:00.000Z"
+},
+{
+"name": "Gaia",
+"startUtc": "2026-07-16T08:00:00.000Z",
+"endUtc": "2026-07-16T14:00:00.000Z"
+},
+{
+"name": "Gaia",
+"startUtc": "2026-07-17T11:00:00.000Z",
+"endUtc": "2026-07-17T14:00:00.000Z"
+},
+{
+"name": "Gaia",
+"startUtc": "2026-07-18T01:00:00.000Z",
+"endUtc": "2026-07-18T08:00:00.000Z"
+},
+{
+"name": "Gaia",
+"startUtc": "2026-07-18T11:00:00.000Z",
+"endUtc": "2026-07-18T12:30:00.000Z"
+},
+{
+"name": "Gaia",
+"startUtc": "2026-07-19T06:00:00.000Z",
+"endUtc": "2026-07-19T12:30:00.000Z"
+},
+{
+"name": "Gaia",
+"startUtc": "2026-07-20T08:00:00.000Z",
+"endUtc": "2026-07-20T14:00:00.000Z"
+},
+{
+"name": "Gaia",
+"startUtc": "2026-07-21T08:00:00.000Z",
+"endUtc": "2026-07-21T14:00:00.000Z"
+},
+{
+"name": "Gaia",
+"startUtc": "2026-07-22T08:00:00.000Z",
+"endUtc": "2026-07-22T14:00:00.000Z"
+},
+{
+"name": "Gaia",
+"startUtc": "2026-07-23T08:00:00.000Z",
+"endUtc": "2026-07-23T14:00:00.000Z"
+},
+{
+"name": "Gunbae",
+"startUtc": "2026-07-16T09:30:00.000Z",
+"endUtc": "2026-07-16T13:30:00.000Z"
+},
+{
+"name": "Gunbae",
+"startUtc": "2026-07-17T09:30:00.000Z",
+"endUtc": "2026-07-17T13:30:00.000Z"
+},
+{
+"name": "Gunbae",
+"startUtc": "2026-07-20T09:30:00.000Z",
+"endUtc": "2026-07-20T13:30:00.000Z"
+},
+{
+"name": "Gunbae",
+"startUtc": "2026-07-21T10:30:00.000Z",
+"endUtc": "2026-07-21T13:30:00.000Z"
+},
+{
+"name": "Gunbae",
+"startUtc": "2026-07-22T10:30:00.000Z",
+"endUtc": "2026-07-22T13:30:00.000Z"
+},
+{
+"name": "Gunbae",
+"startUtc": "2026-07-23T09:30:00.000Z",
+"endUtc": "2026-07-23T13:30:00.000Z"
+},
+{
+"name": "Huangjiii",
+"startUtc": "2026-07-16T11:00:00.000Z",
+"endUtc": "2026-07-16T15:00:00.000Z"
+},
+{
+"name": "Huangjiii",
+"startUtc": "2026-07-17T11:00:00.000Z",
+"endUtc": "2026-07-17T15:00:00.000Z"
+},
+{
+"name": "Huangjiii",
+"startUtc": "2026-07-18T11:00:00.000Z",
+"endUtc": "2026-07-18T16:00:00.000Z"
+},
+{
+"name": "Huangjiii",
+"startUtc": "2026-07-19T11:00:00.000Z",
+"endUtc": "2026-07-19T16:00:00.000Z"
+},
+{
+"name": "Huangjiii",
+"startUtc": "2026-07-20T11:00:00.000Z",
+"endUtc": "2026-07-20T15:00:00.000Z"
+},
+{
+"name": "Huangjiii",
+"startUtc": "2026-07-21T11:00:00.000Z",
+"endUtc": "2026-07-21T15:00:00.000Z"
+},
+{
+"name": "Huangjiii",
+"startUtc": "2026-07-22T11:00:00.000Z",
+"endUtc": "2026-07-22T15:00:00.000Z"
+},
+{
+"name": "Huangjiii",
+"startUtc": "2026-07-23T11:00:00.000Z",
+"endUtc": "2026-07-23T15:00:00.000Z"
+},
+{
+"name": "iLYa",
+"startUtc": "2026-07-16T01:00:00.000Z",
+"endUtc": "2026-07-16T04:00:00.000Z"
+},
+{
+"name": "iLYa",
+"startUtc": "2026-07-17T01:00:00.000Z",
+"endUtc": "2026-07-17T04:00:00.000Z"
+},
+{
+"name": "iLYa",
+"startUtc": "2026-07-18T01:00:00.000Z",
+"endUtc": "2026-07-18T04:00:00.000Z"
+},
+{
+"name": "iLYa",
+"startUtc": "2026-07-18T11:00:00.000Z",
+"endUtc": "2026-07-18T16:00:00.000Z"
+},
+{
+"name": "iLYa",
+"startUtc": "2026-07-19T01:00:00.000Z",
+"endUtc": "2026-07-19T04:00:00.000Z"
+},
+{
+"name": "iLYa",
+"startUtc": "2026-07-19T11:00:00.000Z",
+"endUtc": "2026-07-19T16:00:00.000Z"
+},
+{
+"name": "iLYa",
+"startUtc": "2026-07-20T01:00:00.000Z",
+"endUtc": "2026-07-20T04:00:00.000Z"
+},
+{
+"name": "iLYa",
+"startUtc": "2026-07-21T01:00:00.000Z",
+"endUtc": "2026-07-21T04:00:00.000Z"
+},
+{
+"name": "iLYa",
+"startUtc": "2026-07-22T01:00:00.000Z",
+"endUtc": "2026-07-22T04:00:00.000Z"
+},
+{
+"name": "iLYa",
+"startUtc": "2026-07-23T01:00:00.000Z",
+"endUtc": "2026-07-23T04:00:00.000Z"
+},
+{
+"name": "Jahbs",
+"startUtc": "2026-07-16T08:15:00.000Z",
+"endUtc": "2026-07-16T14:00:00.000Z"
+},
+{
+"name": "Jahbs",
+"startUtc": "2026-07-17T08:15:00.000Z",
+"endUtc": "2026-07-17T15:00:00.000Z"
+},
+{
+"name": "Jahbs",
+"startUtc": "2026-07-18T03:00:00.000Z",
+"endUtc": "2026-07-18T15:00:00.000Z"
+},
+{
+"name": "Jahbs",
+"startUtc": "2026-07-19T03:00:00.000Z",
+"endUtc": "2026-07-19T14:00:00.000Z"
+},
+{
+"name": "Jahbs",
+"startUtc": "2026-07-20T08:15:00.000Z",
+"endUtc": "2026-07-20T14:00:00.000Z"
+},
+{
+"name": "Jahbs",
+"startUtc": "2026-07-21T07:30:00.000Z",
+"endUtc": "2026-07-21T14:00:00.000Z"
+},
+{
+"name": "Jahbs",
+"startUtc": "2026-07-22T08:15:00.000Z",
+"endUtc": "2026-07-22T14:00:00.000Z"
+},
+{
+"name": "Jahbs",
+"startUtc": "2026-07-23T07:30:00.000Z",
+"endUtc": "2026-07-23T14:00:00.000Z"
+},
+{
+"name": "mojo",
+"startUtc": "2026-07-16T09:00:00.000Z",
+"endUtc": "2026-07-16T11:00:00.000Z"
+},
+{
+"name": "mojo",
+"startUtc": "2026-07-17T07:15:00.000Z",
+"endUtc": "2026-07-17T12:30:00.000Z"
+},
+{
+"name": "Nishi",
+"startUtc": "2026-07-16T08:30:00.000Z",
+"endUtc": "2026-07-16T16:00:00.000Z"
+},
+{
+"name": "Nishi",
+"startUtc": "2026-07-17T08:30:00.000Z",
+"endUtc": "2026-07-17T16:00:00.000Z"
+},
+{
+"name": "Nishi",
+"startUtc": "2026-07-18T08:30:00.000Z",
+"endUtc": "2026-07-18T16:00:00.000Z"
+},
+{
+"name": "Nishi",
+"startUtc": "2026-07-19T08:30:00.000Z",
+"endUtc": "2026-07-19T16:00:00.000Z"
+},
+{
+"name": "Nishi",
+"startUtc": "2026-07-20T08:30:00.000Z",
+"endUtc": "2026-07-20T16:00:00.000Z"
+},
+{
+"name": "Nishi",
+"startUtc": "2026-07-21T08:30:00.000Z",
+"endUtc": "2026-07-21T16:00:00.000Z"
+},
+{
+"name": "Nishi",
+"startUtc": "2026-07-22T08:30:00.000Z",
+"endUtc": "2026-07-22T16:00:00.000Z"
+},
+{
+"name": "Nishi",
+"startUtc": "2026-07-23T08:30:00.000Z",
+"endUtc": "2026-07-23T16:00:00.000Z"
+},
+{
+"name": "Player20",
+"startUtc": "2026-07-16T12:00:00.000Z",
+"endUtc": "2026-07-16T16:00:00.000Z"
+},
+{
+"name": "Player20",
+"startUtc": "2026-07-17T12:00:00.000Z",
+"endUtc": "2026-07-17T16:00:00.000Z"
+},
+{
+"name": "Player20",
+"startUtc": "2026-07-18T12:00:00.000Z",
+"endUtc": "2026-07-18T16:00:00.000Z"
+},
+{
+"name": "Player20",
+"startUtc": "2026-07-19T12:00:00.000Z",
+"endUtc": "2026-07-19T16:00:00.000Z"
+},
+{
+"name": "Player20",
+"startUtc": "2026-07-20T12:00:00.000Z",
+"endUtc": "2026-07-20T16:00:00.000Z"
+},
+{
+"name": "Player20",
+"startUtc": "2026-07-21T12:00:00.000Z",
+"endUtc": "2026-07-21T16:00:00.000Z"
+},
+{
+"name": "Player20",
+"startUtc": "2026-07-22T12:00:00.000Z",
+"endUtc": "2026-07-22T16:00:00.000Z"
+},
+{
+"name": "Player20",
+"startUtc": "2026-07-23T12:00:00.000Z",
+"endUtc": "2026-07-23T16:00:00.000Z"
+},
+{
+"name": "Serene",
+"startUtc": "2026-07-16T11:30:00.000Z",
+"endUtc": "2026-07-16T15:00:00.000Z"
+},
+{
+"name": "Serene",
+"startUtc": "2026-07-19T09:00:00.000Z",
+"endUtc": "2026-07-19T12:00:00.000Z"
+},
+{
+"name": "Serene",
+"startUtc": "2026-07-20T09:00:00.000Z",
+"endUtc": "2026-07-20T15:00:00.000Z"
+},
+{
+"name": "Serene",
+"startUtc": "2026-07-21T11:30:00.000Z",
+"endUtc": "2026-07-21T15:00:00.000Z"
+},
+{
+"name": "Serene",
+"startUtc": "2026-07-22T05:00:00.000Z",
+"endUtc": "2026-07-22T15:00:00.000Z"
+},
+{
+"name": "Serene",
+"startUtc": "2026-07-23T10:00:00.000Z",
+"endUtc": "2026-07-23T15:00:00.000Z"
+},
+{
+"name": "Shadow",
+"startUtc": "2026-07-16T11:30:00.000Z",
+"endUtc": "2026-07-16T16:00:00.000Z"
+},
+{
+"name": "Shadow",
+"startUtc": "2026-07-17T07:00:00.000Z",
+"endUtc": "2026-07-17T10:00:00.000Z"
+},
+{
+"name": "Shadow",
+"startUtc": "2026-07-17T12:00:00.000Z",
+"endUtc": "2026-07-17T16:00:00.000Z"
+},
+{
+"name": "Shadow",
+"startUtc": "2026-07-22T07:00:00.000Z",
+"endUtc": "2026-07-22T10:00:00.000Z"
+},
+{
+"name": "Shadow",
+"startUtc": "2026-07-22T11:30:00.000Z",
+"endUtc": "2026-07-22T16:00:00.000Z"
+},
+{
+"name": "TJ",
+"startUtc": "2026-07-18T08:00:00.000Z",
+"endUtc": "2026-07-18T16:00:00.000Z"
+},
+{
+"name": "TJ",
+"startUtc": "2026-07-22T08:00:00.000Z",
+"endUtc": "2026-07-22T12:00:00.000Z"
+},
+{
+"name": "Villya",
+"startUtc": "2026-07-17T08:00:00.000Z",
+"endUtc": "2026-07-17T14:00:00.000Z"
+},
+{
+"name": "Villya",
+"startUtc": "2026-07-18T08:00:00.000Z",
+"endUtc": "2026-07-18T10:45:00.000Z"
+},
+{
+"name": "Villya",
+"startUtc": "2026-07-19T08:00:00.000Z",
+"endUtc": "2026-07-19T10:45:00.000Z"
+},
+{
+"name": "Villya",
+"startUtc": "2026-07-20T08:30:00.000Z",
+"endUtc": "2026-07-20T14:00:00.000Z"
+},
+{
+"name": "Villya",
+"startUtc": "2026-07-21T08:00:00.000Z",
+"endUtc": "2026-07-21T14:00:00.000Z"
+},
+{
+"name": "Villya",
+"startUtc": "2026-07-22T08:00:00.000Z",
+"endUtc": "2026-07-22T14:00:00.000Z"
+},
+{
+"name": "Villya",
+"startUtc": "2026-07-23T08:00:00.000Z",
+"endUtc": "2026-07-23T14:00:00.000Z"
+},
+{
+"name": "Vinaruki",
+"startUtc": "2026-07-16T13:00:00.000Z",
+"endUtc": "2026-07-16T16:00:00.000Z"
+},
+{
+"name": "Vinaruki",
+"startUtc": "2026-07-17T13:00:00.000Z",
+"endUtc": "2026-07-17T16:00:00.000Z"
+},
+{
+"name": "Vinaruki",
+"startUtc": "2026-07-18T06:00:00.000Z",
+"endUtc": "2026-07-18T16:00:00.000Z"
+},
+{
+"name": "Vinaruki",
+"startUtc": "2026-07-19T08:00:00.000Z",
+"endUtc": "2026-07-19T16:00:00.000Z"
+},
+{
+"name": "Vinaruki",
+"startUtc": "2026-07-20T13:00:00.000Z",
+"endUtc": "2026-07-20T16:00:00.000Z"
+},
+{
+"name": "Vinaruki",
+"startUtc": "2026-07-21T13:00:00.000Z",
+"endUtc": "2026-07-21T16:00:00.000Z"
+},
+{
+"name": "Vinaruki",
+"startUtc": "2026-07-22T13:00:00.000Z",
+"endUtc": "2026-07-22T16:00:00.000Z"
+},
+{
+"name": "Vinaruki",
+"startUtc": "2026-07-23T13:00:00.000Z",
+"endUtc": "2026-07-23T16:00:00.000Z"
+},
+{
+"name": "ZhouYu",
+"startUtc": "2026-07-16T10:00:00.000Z",
+"endUtc": "2026-07-16T14:00:00.000Z"
+},
+{
+"name": "ZhouYu",
+"startUtc": "2026-07-18T10:00:00.000Z",
+"endUtc": "2026-07-18T11:00:00.000Z"
+},
+{
+"name": "ZhouYu",
+"startUtc": "2026-07-19T10:00:00.000Z",
+"endUtc": "2026-07-19T11:00:00.000Z"
+},
+{
+"name": "ZhouYu",
+"startUtc": "2026-07-20T12:00:00.000Z",
+"endUtc": "2026-07-20T13:00:00.000Z"
+},
+{
+"name": "ZhouYu",
+"startUtc": "2026-07-21T12:00:00.000Z",
+"endUtc": "2026-07-21T13:00:00.000Z"
+},
+{
+"name": "ZhouYu",
+"startUtc": "2026-07-22T12:00:00.000Z",
+"endUtc": "2026-07-22T13:00:00.000Z"
+},
+{
+"name": "ZhouYu",
+"startUtc": "2026-07-23T12:00:00.000Z",
+"endUtc": "2026-07-23T13:00:00.000Z"
+},
+{
+"name": "Renyu",
+"startUtc": "2026-07-17T14:00:00.000Z",
+"endUtc": "2026-07-17T15:00:00.000Z"
+},
+{
+"name": "Renyu",
+"startUtc": "2026-07-18T04:00:00.000Z",
+"endUtc": "2026-07-18T15:00:00.000Z"
+},
+{
+"name": "Renyu",
+"startUtc": "2026-07-19T04:00:00.000Z",
+"endUtc": "2026-07-19T14:00:00.000Z"
+},
+{
+"name": "Renyu",
+"startUtc": "2026-07-20T11:00:00.000Z",
+"endUtc": "2026-07-20T14:00:00.000Z"
+},
+{
+"name": "Renyu",
+"startUtc": "2026-07-21T11:00:00.000Z",
+"endUtc": "2026-07-21T14:00:00.000Z"
+},
+{
+"name": "Renyu",
+"startUtc": "2026-07-22T11:00:00.000Z",
+"endUtc": "2026-07-22T14:00:00.000Z"
+},
+{
+"name": "Renyu",
+"startUtc": "2026-07-23T11:00:00.000Z",
+"endUtc": "2026-07-23T14:00:00.000Z"
+}
+];
+
 
 /* ---------------- Data layer (Firestore, with localStorage fallback) ---------------- */
 const STORE_KEY = 'towerOpsData_v1';
@@ -609,6 +1288,7 @@ function setSyncBadge(state){
 
 function renderAll(){
   renderRoster(); renderComps(); renderSchedule(); renderResults(); renderMyAvailability();
+  if(typeof renderOneTimeLoadPanel === 'function') renderOneTimeLoadPanel();
 }
 
 function initSync(){
@@ -821,34 +1501,42 @@ function editPlayer(id){
   window.scrollTo({top:0,behavior:'smooth'});
 }
 
-document.getElementById('bulkAvailBtn').addEventListener('click', ()=>{
-  const raw = document.getElementById('bulkAvailInput').value.trim();
-  const resultEl = document.getElementById('bulkAvailResult');
-  resultEl.innerHTML = '';
-  if(!raw){ resultEl.innerHTML = '<div class="flag warn">Paste the JSON array first.</div>'; return; }
-  let parsed;
-  try{ parsed = JSON.parse(raw); }catch(e){ resultEl.innerHTML = '<div class="flag warn">Could not read that as JSON — check the format.</div>'; return; }
-  if(!Array.isArray(parsed)){ resultEl.innerHTML = '<div class="flag warn">Expected a JSON array.</div>'; return; }
-  if(!confirm(`This will erase all ${DATA.availability.length} currently submitted availability windows and replace them with ${parsed.length} new ones. Continue?`)) return;
+function renderOneTimeLoadPanel(){
+  const panel = document.getElementById('oneTimeLoadPanel');
+  if(!panel) return;
+  panel.style.display = DATA.spreadsheetLoaded ? 'none' : 'block';
+}
 
+const loadBtn = document.getElementById('loadSpreadsheetBtn');
+if(loadBtn) loadBtn.addEventListener('click', ()=>{
+  const resultEl = document.getElementById('loadSpreadsheetResult');
+  if(!confirm(`This will erase all ${DATA.availability.length} currently keyed-in availability windows and replace them with the ${SPREADSHEET_AVAILABILITY_DATA.length} windows from the spreadsheet. Continue?`)) return;
+
+  // ensure iLYa is on the roster
   const byName = {};
   DATA.players.forEach(p=>{ byName[p.name.trim().toLowerCase()] = p; });
-  const matched = [];
-  const unmatchedNames = new Set();
-  parsed.forEach(r=>{
-    const player = byName[(r.name||'').trim().toLowerCase()];
-    if(!player || !r.startUtc || !r.endUtc){ unmatchedNames.add(r.name||'(blank)'); return; }
-    matched.push({ id: uid(), playerId: player.id, startUtc: r.startUtc, endUtc: r.endUtc });
+  if(!byName['ilya']){
+    const newPlayer = { id: uid(), name:'iLYa', classes:[{id:'healer', primary:true}], alwaysAvailable:false, usual:'', notes:'', timesPlayed:0 };
+    DATA.players.push(newPlayer);
+    byName['ilya'] = newPlayer;
+  }
+
+  const finalRecords = [];
+  const unmatched = new Set();
+  SPREADSHEET_AVAILABILITY_DATA.forEach(r=>{
+    const player = byName[r.name.trim().toLowerCase()];
+    if(!player){ unmatched.add(r.name); return; }
+    finalRecords.push({ id: uid(), playerId: player.id, startUtc: r.startUtc, endUtc: r.endUtc });
   });
 
-  DATA.availability = matched;
+  DATA.availability = finalRecords;
+  DATA.spreadsheetLoaded = true;
   saveData();
-  renderMyAvailability();
-  renderSchedule();
-  renderRoster();
+  renderAll();
+  renderOneTimeLoadPanel();
 
-  let html = `<div class="flag ok">Replaced availability: ${matched.length} window(s) imported.</div>`;
-  if(unmatchedNames.size) html += `<div class="flag warn" style="margin-top:6px;">Skipped — no roster match: ${Array.from(unmatchedNames).join(', ')}</div>`;
+  let html = `<div class="flag ok">Loaded ${finalRecords.length} window(s). iLYa added to roster (Healer) with no windows yet — his hours weren't in the spreadsheet.</div>`;
+  if(unmatched.size) html += `<div class="flag warn" style="margin-top:6px;">Still unmatched, skipped: ${Array.from(unmatched).join(', ')}</div>`;
   resultEl.innerHTML = html;
 });
 
