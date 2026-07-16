@@ -375,6 +375,16 @@
         </table>
         <div class="empty" id="rosterEmpty" style="display:none;">No players yet — add your first one above.</div>
       </div>
+
+      <div class="panel">
+        <h3>Bulk import availability</h3>
+        <div class="desc" style="margin-bottom:10px;">Paste a JSON array of <span class="mono">{name, startUtc, endUtc}</span> windows — matched to existing players by name. This <b>replaces every submitted availability window</b> currently in the system (roster, comps, and run slots are untouched).</div>
+        <textarea id="bulkAvailInput" style="min-height:120px;font-family:'JetBrains Mono',monospace;font-size:11.5px;width:100%;" placeholder='[{"name":"Gaia","startUtc":"2026-07-16T08:00:00.000Z","endUtc":"2026-07-16T14:00:00.000Z"}, ...]'></textarea>
+        <div class="btn-row" style="margin-top:10px;">
+          <button class="btn danger" id="bulkAvailBtn">Erase existing &amp; replace with this</button>
+        </div>
+        <div id="bulkAvailResult" style="margin-top:10px;"></div>
+      </div>
     </section>
 
     <!-- ============ SCHEDULE ============ -->
@@ -546,6 +556,7 @@ try{
   if(FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.apiKey !== "PASTE_YOUR_API_KEY" && typeof firebase !== 'undefined'){
     firebase.initializeApp(FIREBASE_CONFIG);
     db = firebase.firestore();
+    db.enablePersistence({synchronizeTabs:true}).catch(()=>{ /* multiple tabs or unsupported browser — fine, just skips local caching */ });
     useFirestore = true;
   }
 }catch(e){ console.warn('Firebase config not valid — falling back to local-only storage.', e); useFirestore = false; }
@@ -591,6 +602,7 @@ function setSyncBadge(state){
   const el = document.getElementById('syncBadge');
   if(!el) return;
   if(state==='live') el.innerHTML = '<span style="color:var(--jade-light);">● synced live</span> — everyone sees the same data';
+  else if(state==='connecting') el.innerHTML = '<span style="color:var(--brass);">● connecting…</span> — fetching shared data';
   else if(state==='error') el.innerHTML = '<span style="color:var(--seal);">● sync error</span> — check your Firebase config/rules';
   else el.innerHTML = '<span style="color:var(--brass);">● local only</span> — add a Firebase config at the top of the file to share this with the guild';
 }
@@ -601,7 +613,7 @@ function renderAll(){
 
 function initSync(){
   if(!useFirestore || !db){ setSyncBadge('local'); renderAll(); return; }
-  setSyncBadge('live');
+  setSyncBadge('connecting');
   db.collection('towerOps').doc('sharedData').onSnapshot(snap=>{
     if(snap.exists){
       DATA = Object.assign({players:[], slots:[], comps:[], availability:[], displayTz:'Asia/Singapore'}, snap.data());
@@ -610,6 +622,7 @@ function initSync(){
       db.collection('towerOps').doc('sharedData').set(DATA);
     }
     firstSnapshotReceived = true;
+    setSyncBadge('live');
     tzSel.value = DATA.displayTz || 'Asia/Singapore';
     if(typeof tzSelPublic !== 'undefined') tzSelPublic.value = DATA.displayTz || 'Asia/Singapore';
     renderAll();
@@ -808,6 +821,37 @@ function editPlayer(id){
   window.scrollTo({top:0,behavior:'smooth'});
 }
 
+document.getElementById('bulkAvailBtn').addEventListener('click', ()=>{
+  const raw = document.getElementById('bulkAvailInput').value.trim();
+  const resultEl = document.getElementById('bulkAvailResult');
+  resultEl.innerHTML = '';
+  if(!raw){ resultEl.innerHTML = '<div class="flag warn">Paste the JSON array first.</div>'; return; }
+  let parsed;
+  try{ parsed = JSON.parse(raw); }catch(e){ resultEl.innerHTML = '<div class="flag warn">Could not read that as JSON — check the format.</div>'; return; }
+  if(!Array.isArray(parsed)){ resultEl.innerHTML = '<div class="flag warn">Expected a JSON array.</div>'; return; }
+  if(!confirm(`This will erase all ${DATA.availability.length} currently submitted availability windows and replace them with ${parsed.length} new ones. Continue?`)) return;
+
+  const byName = {};
+  DATA.players.forEach(p=>{ byName[p.name.trim().toLowerCase()] = p; });
+  const matched = [];
+  const unmatchedNames = new Set();
+  parsed.forEach(r=>{
+    const player = byName[(r.name||'').trim().toLowerCase()];
+    if(!player || !r.startUtc || !r.endUtc){ unmatchedNames.add(r.name||'(blank)'); return; }
+    matched.push({ id: uid(), playerId: player.id, startUtc: r.startUtc, endUtc: r.endUtc });
+  });
+
+  DATA.availability = matched;
+  saveData();
+  renderMyAvailability();
+  renderSchedule();
+  renderRoster();
+
+  let html = `<div class="flag ok">Replaced availability: ${matched.length} window(s) imported.</div>`;
+  if(unmatchedNames.size) html += `<div class="flag warn" style="margin-top:6px;">Skipped — no roster match: ${Array.from(unmatchedNames).join(', ')}</div>`;
+  resultEl.innerHTML = html;
+});
+
 /* ---------------- Schedule ---------------- */
 const tzSel = document.getElementById('tzSelect');
 const tzSelPublic = document.getElementById('tzSelectPublic');
@@ -878,7 +922,7 @@ function renderSchedule(){
     const count = (slot.available||[]).length;
     const lateCount = (slot.lateJoiners||[]).length;
     const intensity = Math.min(1, count/maxAvail);
-    const bg = `linear-gradient(90deg, rgba(47,111,94,${0.15+intensity*0.65}), rgba(121,183,162,${0.10+intensity*0.4}))`;
+    const bg = `linear-gradient(90deg, ${heatColor(intensity)}, ${heatColor(intensity*0.7)})`;
     row.innerHTML = `<div class="lbl"><b>${fmtInTz(slot.iso, tz)}</b><br><span class="mono" style="font-size:10.5px;">${TIMEZONES.find(t=>t[0]===tz)[1]}</span></div>
       <div class="heatcell" style="background:${bg};" data-slot="${slot.id}"><span class="cnt">${count} / ${DATA.players.length} free${lateCount?` <span style="color:var(--brass);">· +${lateCount} late</span>`:''}</span></div>`;
     grid.appendChild(row);
@@ -1047,6 +1091,21 @@ const OVH_START_HOUR = 8;   // 8am
 const OVH_END_HOUR = 26;    // 2am next day (24+2)
 const OVH_STEP_MIN = 30;    // bucket size in minutes
 
+// Stepped, high-contrast color bands instead of one smooth low-opacity gradient — much easier to read at a glance.
+function heatColor(ratio){
+  if(ratio<=0) return 'transparent';
+  const stops = [
+    {r:47,  g:111, b:94,  a:0.40},
+    {r:64,  g:150, b:112, a:0.58},
+    {r:88,  g:190, b:126, a:0.74},
+    {r:130, g:224, b:140, a:0.88},
+    {r:178, g:255, b:150, a:0.98},
+  ];
+  const idx = Math.min(stops.length-1, Math.floor(ratio*stops.length));
+  const s = stops[idx];
+  return `rgba(${s.r},${s.g},${s.b},${s.a})`;
+}
+
 function buildOverlapData(){
   const tz = (typeof tzSelPublic!=='undefined' && tzSelPublic.value) || DATA.displayTz || 'Asia/Singapore';
   const days = [];
@@ -1101,7 +1160,7 @@ function renderOverlapHeatmap(containerId, adminMode){
       const cell = grid[di][bi];
       const count = cell.names.length;
       const intensity = Math.min(1, count/maxCount);
-      const bg = count===0 ? 'transparent' : `rgba(47,111,94,${0.12+intensity*0.75})`;
+      const bg = heatColor(intensity);
       html += `<div class="ovh-cell" style="background:${bg};${onHour?'border-top-color:var(--line-strong);':''}" data-di="${di}" data-bi="${bi}" title="${count} free"></div>`;
     });
   });
