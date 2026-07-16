@@ -190,7 +190,7 @@
   .flag.warn{background:rgba(179,74,63,0.10);border:1px solid var(--seal-dim);color:#d68477;}
   .flag.ok{background:rgba(47,111,94,0.12);border:1px solid var(--jade-dim);color:var(--jade-light);}
 
-  .avail-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px;margin-top:10px;}
+  .avail-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:6px;margin-top:10px;}
   .avail-item{
     display:flex;align-items:center;justify-content:space-between;gap:7px;padding:6px 9px;background:var(--ink-3);
     border:1px solid var(--line);border-radius:var(--radius);font-size:12px;
@@ -205,6 +205,7 @@
   }
   .state-btn.on-full{background:var(--jade-dim);border-color:var(--jade);color:var(--paper);}
   .state-btn.on-late{background:var(--brass-dim);border-color:var(--brass);color:var(--paper);}
+  .state-btn.on-early{background:rgba(179,74,63,0.35);border-color:var(--seal);color:var(--paper);}
   .state-btn.disabled{opacity:0.4;cursor:not-allowed;pointer-events:none;}
 
   .lineup-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px;}
@@ -1692,6 +1693,37 @@ function playersCoveringWindow(startIso, endIso){
   }).map(p=>p.id);
 }
 
+// Classifies exactly how a player overlaps a slot's [start,end) window:
+// 'full' (covers the whole thing), 'late' (starts partway in, covers through to the end),
+// 'early' (covers from the start, cuts off before the end), 'partial' (covers neither edge —
+// only some chunk in the middle), or 'none'.
+function getPlayerSlotCoverage(playerId, slotStartIso, slotEndIso){
+  const slotStart = new Date(slotStartIso).getTime();
+  const slotEnd = new Date(slotEndIso).getTime();
+  const player = DATA.players.find(p=>p.id===playerId);
+  if(player && player.alwaysAvailable) return {status:'full'};
+  const ranges = DATA.availability
+    .filter(r=>r.playerId===playerId)
+    .map(r=>({start: Math.max(new Date(r.startUtc).getTime(), slotStart), end: Math.min(new Date(r.endUtc).getTime(), slotEnd)}))
+    .filter(r=>r.end > r.start)
+    .sort((a,b)=>a.start-b.start);
+  if(ranges.length===0) return {status:'none'};
+  const merged = [];
+  ranges.forEach(r=>{
+    const last = merged[merged.length-1];
+    if(last && r.start <= last.end) last.end = Math.max(last.end, r.end);
+    else merged.push({start:r.start, end:r.end});
+  });
+  const startCover = merged.find(m=>m.start<=slotStart);
+  const endCover = merged.find(m=>m.end>=slotEnd);
+  if(startCover && endCover) return {status:'full'}; // covers both edges (ignoring rare middle gaps)
+  if(startCover && !endCover) return {status:'early', until: new Date(startCover.end).toISOString()};
+  if(endCover && !startCover) return {status:'late', from: new Date(endCover.start).toISOString()};
+  let widest = merged[0];
+  merged.forEach(m=>{ if((m.end-m.start) > (widest.end-widest.start)) widest = m; });
+  return {status:'partial', from:new Date(widest.start).toISOString(), until:new Date(widest.end).toISOString()};
+}
+
 document.getElementById('addSlotBtn').addEventListener('click', ()=>{
   const date = document.getElementById('slotDate').value;
   const time = document.getElementById('slotTime').value;
@@ -1700,12 +1732,22 @@ document.getElementById('addSlotBtn').addEventListener('click', ()=>{
   const tz = tzSel.value;
   const startIso = zonedToUtcIso(date, time, tz);
   const endIso = new Date(new Date(startIso).getTime() + dur*60000).toISOString();
+
+  const available = [], lateJoiners = [], earlyLeavers = [];
+  const lateJoinTimes = {}, earlyLeaveTimes = {};
+  DATA.players.forEach(p=>{
+    const cov = getPlayerSlotCoverage(p.id, startIso, endIso);
+    if(cov.status==='full') available.push(p.id);
+    else if(cov.status==='late'){ lateJoiners.push(p.id); lateJoinTimes[p.id]=cov.from; }
+    else if(cov.status==='early'){ earlyLeavers.push(p.id); earlyLeaveTimes[p.id]=cov.until; }
+    else if(cov.status==='partial'){ lateJoiners.push(p.id); earlyLeavers.push(p.id); lateJoinTimes[p.id]=cov.from; earlyLeaveTimes[p.id]=cov.until; }
+  });
+
   DATA.slots.push({
     id: uid(),
     iso: startIso,
     durationMin: dur,
-    available: playersCoveringWindow(startIso, endIso),
-    lateJoiners: [],
+    available, lateJoiners, earlyLeavers, lateJoinTimes, earlyLeaveTimes,
   });
   saveData();
   document.getElementById('slotDate').value=''; document.getElementById('slotTime').value='';
@@ -1741,21 +1783,28 @@ function openSlot(id){
   const slot = DATA.slots.find(s=>s.id===id);
   if(!slot) return;
   if(!slot.lateJoiners) slot.lateJoiners = [];
+  if(!slot.earlyLeavers) slot.earlyLeavers = [];
   document.getElementById('slotDetailPanel').style.display='block';
   document.getElementById('slotDetailTitle').textContent = 'Slot — ' + fmtInTz(slot.iso, tzSel.value);
   const wrap = document.getElementById('availGrid');
   wrap.innerHTML='';
+  const tz = tzSel.value;
   DATA.players.slice().sort((a,b)=>a.name.localeCompare(b.name)).forEach(p=>{
     const isFull = p.alwaysAvailable || (slot.available||[]).includes(p.id);
     const isLate = !isFull && (slot.lateJoiners||[]).includes(p.id);
+    const isEarly = !isFull && (slot.earlyLeavers||[]).includes(p.id);
     const locked = p.alwaysAvailable;
+    let timeNote = '';
+    if(isLate && slot.lateJoinTimes && slot.lateJoinTimes[p.id]) timeNote += ` from ${fmtInTz(slot.lateJoinTimes[p.id], tz).split(', ').pop()}`;
+    if(isEarly && slot.earlyLeaveTimes && slot.earlyLeaveTimes[p.id]) timeNote += ` until ${fmtInTz(slot.earlyLeaveTimes[p.id], tz).split(', ').pop()}`;
     const item = document.createElement('div');
-    item.className = 'avail-item' + (isFull||isLate?' checked':'') + (locked?' locked':'');
-    item.innerHTML = `<span>${p.name}${locked?' (always)':''}</span>
+    item.className = 'avail-item' + (isFull||isLate||isEarly?' checked':'') + (locked?' locked':'');
+    item.innerHTML = `<span>${p.name}${locked?' (always)':''}${timeNote?`<br><span style="font-size:10px;color:var(--brass);">${timeNote.trim()}</span>`:''}</span>
       <div class="state-toggle" data-pid="${p.id}">
-        <div class="state-btn ${!isFull&&!isLate?'on-full':''} ${locked?'disabled':''}" data-state="none">Not free</div>
+        <div class="state-btn ${!isFull&&!isLate&&!isEarly?'on-full':''} ${locked?'disabled':''}" data-state="none">Not free</div>
         <div class="state-btn ${isFull?'on-full':''} ${locked?'disabled':''}" data-state="full">Free</div>
         <div class="state-btn ${isLate?'on-late':''} ${locked?'disabled':''}" data-state="late">Joins late</div>
+        <div class="state-btn ${isEarly?'on-early':''} ${locked?'disabled':''}" data-state="early">Leaves early</div>
       </div>`;
     wrap.appendChild(item);
   });
@@ -1765,21 +1814,27 @@ function openSlot(id){
       const state = btn.dataset.state;
       const fullSet = new Set(slot.available||[]);
       const lateSet = new Set(slot.lateJoiners||[]);
-      fullSet.delete(pid); lateSet.delete(pid);
+      const earlySet = new Set(slot.earlyLeavers||[]);
+      fullSet.delete(pid); lateSet.delete(pid); earlySet.delete(pid);
+      if(!slot.lateJoinTimes) slot.lateJoinTimes = {};
+      if(!slot.earlyLeaveTimes) slot.earlyLeaveTimes = {};
+      delete slot.lateJoinTimes[pid]; delete slot.earlyLeaveTimes[pid]; // manual override clears any auto-computed time note
       if(state==='full') fullSet.add(pid);
       if(state==='late') lateSet.add(pid);
+      if(state==='early') earlySet.add(pid);
       slot.available = Array.from(fullSet);
       slot.lateJoiners = Array.from(lateSet);
+      slot.earlyLeavers = Array.from(earlySet);
       saveData();
       renderSchedule();
       openSlot(id);
     });
   });
   document.getElementById('markAllBtn').onclick = ()=>{
-    slot.available = DATA.players.map(p=>p.id); slot.lateJoiners = []; saveData(); renderSchedule(); openSlot(id);
+    slot.available = DATA.players.map(p=>p.id); slot.lateJoiners = []; slot.earlyLeavers = []; saveData(); renderSchedule(); openSlot(id);
   };
   document.getElementById('clearAllBtn').onclick = ()=>{
-    slot.available = DATA.players.filter(p=>p.alwaysAvailable).map(p=>p.id); slot.lateJoiners = []; saveData(); renderSchedule(); openSlot(id);
+    slot.available = DATA.players.filter(p=>p.alwaysAvailable).map(p=>p.id); slot.lateJoiners = []; slot.earlyLeavers = []; saveData(); renderSchedule(); openSlot(id);
   };
   document.getElementById('deleteSlotBtn').onclick = ()=>{
     if(confirm('Delete this slot?')){
@@ -2182,6 +2237,10 @@ function renderLineupUI(){
   const usedElsewhere = (rowIdx) => new Set(currentLineup.rows.filter((r,i)=>i!==rowIdx && r.playerId).map(r=>r.playerId));
   const lateJoinerIds = new Set(slot.lateJoiners||[]);
   const lateJoinerPlayers = DATA.players.filter(p=>lateJoinerIds.has(p.id));
+  const earlyLeaverIds = new Set(slot.earlyLeavers||[]);
+  const earlyLeaverPlayers = DATA.players.filter(p=>earlyLeaverIds.has(p.id));
+  const tzForTimes = (typeof tzSelPublic!=='undefined' && tzSelPublic.value) || getPreferredTz();
+  const clockOnly = (iso) => fmtInTz(iso, tzForTimes).split(', ').pop();
 
   let html = '<div class="lineup-grid">';
   currentLineup.rows.forEach((row, idx)=>{
@@ -2202,7 +2261,18 @@ function renderLineupUI(){
     if(lateJoinerPlayers.filter(p=>!taken.has(p.id)).length){
       optionsHtml += `<option disabled>— joins late —</option>`;
       optionsHtml += lateJoinerPlayers.filter(p=>!taken.has(p.id)).slice().sort((a,b)=>a.name.localeCompare(b.name))
-        .map(p=>`<option value="${p.id}" ${p.id===row.playerId?'selected':''}>${p.name} (joins late)</option>`).join('');
+        .map(p=>{
+          const t = slot.lateJoinTimes && slot.lateJoinTimes[p.id] ? ` from ${clockOnly(slot.lateJoinTimes[p.id])}` : '';
+          return `<option value="${p.id}" ${p.id===row.playerId?'selected':''}>${p.name} (joins late${t})</option>`;
+        }).join('');
+    }
+    if(earlyLeaverPlayers.filter(p=>!taken.has(p.id)).length){
+      optionsHtml += `<option disabled>— leaves early —</option>`;
+      optionsHtml += earlyLeaverPlayers.filter(p=>!taken.has(p.id)).slice().sort((a,b)=>a.name.localeCompare(b.name))
+        .map(p=>{
+          const t = slot.earlyLeaveTimes && slot.earlyLeaveTimes[p.id] ? ` until ${clockOnly(slot.earlyLeaveTimes[p.id])}` : '';
+          return `<option value="${p.id}" ${p.id===row.playerId?'selected':''}>${p.name} (leaves early${t})</option>`;
+        }).join('');
     }
     const missing = !row.playerId;
     html += `<div class="lineup-slot ${missing?'missing':''}">
@@ -2259,8 +2329,24 @@ function renderLineupUI(){
     html += `<div class="desc" style="margin:0 0 4px 0;">Not free from the start, so they're left out of the auto-lineup — but usable via the dropdowns above if a slot opens up mid-run.</div>`;
     html += `<div class="avail-grid">` + lateJoiners.map(p=>{
       const classesHtml = p.classes.map(c=>`<span class="badge ${badgeClassFor(c.id)}" style="margin-left:3px;">${classLabel(c.id).replace('DPS · ','')}${c.primary?'★':''}</span>`).join('');
+      const t = slot.lateJoinTimes && slot.lateJoinTimes[p.id] ? ` <span class="mono" style="color:var(--brass);font-weight:400;font-size:10.5px;">(free from ${clockOnly(slot.lateJoinTimes[p.id])})</span>` : '';
       return `<div class="avail-item checked" style="cursor:default;flex-direction:column;align-items:flex-start;gap:4px;border-color:var(--brass-dim);">
-        <span style="color:var(--paper);font-weight:600;">${p.name}</span>
+        <span style="color:var(--paper);font-weight:600;">${p.name}${t}</span>
+        <span>${classesHtml}</span>
+      </div>`;
+    }).join('') + `</div>`;
+  }
+
+  const earlyIds = (slot.earlyLeavers||[]).filter(id=>!assignedIds.has(id));
+  const earlyLeaversRemaining = DATA.players.filter(p=>earlyIds.includes(p.id)).sort((a,b)=>a.name.localeCompare(b.name));
+  if(earlyLeaversRemaining.length){
+    html += `<h3 style="margin-top:22px;color:var(--seal);">Could leave early — usable but won't last the full slot (${earlyLeaversRemaining.length})</h3>`;
+    html += `<div class="desc" style="margin:0 0 4px 0;">Free from the start but cut off before the slot ends — fine to slot in if you just need to fill numbers for part of the run.</div>`;
+    html += `<div class="avail-grid">` + earlyLeaversRemaining.map(p=>{
+      const classesHtml = p.classes.map(c=>`<span class="badge ${badgeClassFor(c.id)}" style="margin-left:3px;">${classLabel(c.id).replace('DPS · ','')}${c.primary?'★':''}</span>`).join('');
+      const t = slot.earlyLeaveTimes && slot.earlyLeaveTimes[p.id] ? ` <span class="mono" style="color:var(--seal);font-weight:400;font-size:10.5px;">(free until ${clockOnly(slot.earlyLeaveTimes[p.id])})</span>` : '';
+      return `<div class="avail-item checked" style="cursor:default;flex-direction:column;align-items:flex-start;gap:4px;border-color:var(--seal-dim);">
+        <span style="color:var(--paper);font-weight:600;">${p.name}${t}</span>
         <span>${classesHtml}</span>
       </div>`;
     }).join('') + `</div>`;
