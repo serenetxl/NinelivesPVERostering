@@ -163,7 +163,7 @@
   .ovh-daylabel b{display:block;color:var(--paper);font-size:12px;}
   .ovh-hourlabel{font-size:10px;color:var(--paper-dim);text-align:right;padding-right:6px;white-space:nowrap;align-self:center;}
   .ovh-cell{
-    border-radius:2px;cursor:pointer;min-height:20px;border:1px solid rgba(0,0,0,0.15);
+    border-radius:2px;cursor:pointer;min-height:15px;border:1px solid rgba(0,0,0,0.15);
     transition:outline .1s ease;
   }
   .ovh-cell:hover{outline:1px solid var(--brass);z-index:2;position:relative;}
@@ -1045,6 +1045,7 @@ document.getElementById('undoAlwaysFree').addEventListener('click', ()=>{
 const OVH_DAYS = 14;
 const OVH_START_HOUR = 8;   // 8am
 const OVH_END_HOUR = 26;    // 2am next day (24+2)
+const OVH_STEP_MIN = 30;    // bucket size in minutes
 
 function buildOverlapData(){
   const tz = (typeof tzSelPublic!=='undefined' && tzSelPublic.value) || DATA.displayTz || 'Asia/Singapore';
@@ -1054,30 +1055,33 @@ function buildOverlapData(){
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate()+i);
     days.push(d);
   }
-  const hours = [];
-  for(let h=OVH_START_HOUR; h<OVH_END_HOUR; h++) hours.push(h);
+  const buckets = [];
+  for(let mins=OVH_START_HOUR*60; mins<OVH_END_HOUR*60; mins+=OVH_STEP_MIN) buckets.push(mins);
 
-  // for each day+hour bucket, compute the UTC instant window and who covers it
+  // for each day+bucket, compute the UTC instant window and who covers it
   const grid = days.map(day=>{
     const y = day.getFullYear(), m = String(day.getMonth()+1).padStart(2,'0'), d = String(day.getDate()).padStart(2,'0');
     const dateStr = `${y}-${m}-${d}`;
-    return hours.map(h=>{
-      const hh = String(h%24).padStart(2,'0');
-      const bucketDateStr = h>=24 ? (()=>{ const nd=new Date(day); nd.setDate(nd.getDate()+1); return `${nd.getFullYear()}-${String(nd.getMonth()+1).padStart(2,'0')}-${String(nd.getDate()).padStart(2,'0')}`; })() : dateStr;
-      const startIso = zonedToUtcIso(bucketDateStr, `${hh}:00`, tz);
-      const endIso = new Date(new Date(startIso).getTime()+3600000).toISOString();
+    return buckets.map(mins=>{
+      const dayOffset = Math.floor(mins/1440);
+      const minsInDay = mins - dayOffset*1440;
+      const hh = String(Math.floor(minsInDay/60)).padStart(2,'0');
+      const mm = String(minsInDay%60).padStart(2,'0');
+      const bucketDateStr = dayOffset>0 ? (()=>{ const nd=new Date(day); nd.setDate(nd.getDate()+dayOffset); return `${nd.getFullYear()}-${String(nd.getMonth()+1).padStart(2,'0')}-${String(nd.getDate()).padStart(2,'0')}`; })() : dateStr;
+      const startIso = zonedToUtcIso(bucketDateStr, `${hh}:${mm}`, tz);
+      const endIso = new Date(new Date(startIso).getTime()+OVH_STEP_MIN*60000).toISOString();
       const names = playersCoveringWindow(startIso, endIso).map(id=>DATA.players.find(p=>p.id===id)?.name).filter(Boolean);
       return { startIso, endIso, names };
     });
   });
-  return { days, hours, grid, dateStr: (day)=>`${day.getFullYear()}-${String(day.getMonth()+1).padStart(2,'0')}-${String(day.getDate()).padStart(2,'0')}` };
+  return { days, buckets, grid };
 }
 
 function renderOverlapHeatmap(containerId, adminMode){
   const el = document.getElementById(containerId);
   if(!el) return;
   if(DATA.players.length===0){ el.innerHTML = '<div class="empty">Add players to the roster first.</div>'; return; }
-  const { days, hours, grid } = buildOverlapData();
+  const { days, buckets, grid } = buildOverlapData();
   const maxCount = Math.max(1, DATA.players.length);
   const tz = (typeof tzSelPublic!=='undefined' && tzSelPublic.value) || DATA.displayTz || 'Asia/Singapore';
 
@@ -1087,15 +1091,18 @@ function renderOverlapHeatmap(containerId, adminMode){
     const label = d.toLocaleDateString('en-GB', {weekday:'short', day:'2-digit', month:'short'});
     html += `<div class="ovh-daylabel"><b>${label.split(' ')[0]}</b>${label.slice(label.indexOf(' '))}</div>`;
   });
-  hours.forEach((h, hi)=>{
-    const hh = h%24;
-    html += `<div class="ovh-hourlabel">${String(hh).padStart(2,'0')}:00</div>`;
+  buckets.forEach((mins, bi)=>{
+    const dayOffset = Math.floor(mins/1440);
+    const minsInDay = mins - dayOffset*1440;
+    const hh = Math.floor(minsInDay/60), mm = minsInDay%60;
+    const onHour = mm===0;
+    html += `<div class="ovh-hourlabel" style="${onHour?'':'color:transparent;'}">${onHour ? String(hh).padStart(2,'0')+':00' : ':30'}</div>`;
     days.forEach((d, di)=>{
-      const cell = grid[di][hi];
+      const cell = grid[di][bi];
       const count = cell.names.length;
       const intensity = Math.min(1, count/maxCount);
       const bg = count===0 ? 'transparent' : `rgba(47,111,94,${0.12+intensity*0.75})`;
-      html += `<div class="ovh-cell" style="background:${bg};" data-di="${di}" data-hi="${hi}" title="${count} free"></div>`;
+      html += `<div class="ovh-cell" style="background:${bg};${onHour?'border-top-color:var(--line-strong);':''}" data-di="${di}" data-bi="${bi}" title="${count} free"></div>`;
     });
   });
   html += `</div></div>`;
@@ -1105,8 +1112,8 @@ function renderOverlapHeatmap(containerId, adminMode){
   el.querySelectorAll('.ovh-cell').forEach(c=>{
     c.addEventListener('click', (ev)=>{
       document.querySelectorAll('.ovh-popover').forEach(p=>p.remove());
-      const di = parseInt(c.dataset.di), hi = parseInt(c.dataset.hi);
-      const cell = grid[di][hi];
+      const di = parseInt(c.dataset.di), bi = parseInt(c.dataset.bi);
+      const cell = grid[di][bi];
       const pop = document.createElement('div');
       pop.className = 'ovh-popover';
       const rect = c.getBoundingClientRect();
