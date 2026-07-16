@@ -363,10 +363,6 @@
             <label>Always available</label>
             <div style="padding-top:9px;"><input type="checkbox" id="pAlways"> <span style="font-size:12px;color:var(--paper-dim);">yes, any slot</span></div>
           </div>
-          <div class="field" style="max-width:130px;">
-            <label>Runs played</label>
-            <input type="number" id="pTimesPlayed" min="0" value="0">
-          </div>
         </div>
         <div class="field-row">
           <div class="field">
@@ -389,10 +385,22 @@
       <div class="panel">
         <h3>Roster (<span id="rosterCount">0</span>)</h3>
         <table>
-          <thead><tr><th>Name</th><th>Classes</th><th>Availability</th><th>Runs played</th><th></th></tr></thead>
+          <thead><tr><th>Name</th><th>Classes</th><th>Availability</th><th></th></tr></thead>
           <tbody id="rosterBody"></tbody>
         </table>
         <div class="empty" id="rosterEmpty" style="display:none;">No players yet — add your first one above.</div>
+      </div>
+
+      <div class="panel">
+        <h3>Clear progress</h3>
+        <div class="desc" style="margin-bottom:10px;">Track how many unique players have cleared each piece of content — e.g. "20 unique clears for Hard Mode."</div>
+        <div class="field-row">
+          <div class="field" style="flex:2;"><label>Content name</label><input type="text" id="clearTypeName" placeholder="e.g. Hard Mode"></div>
+          <div class="field" style="max-width:140px;"><label>Target (unique)</label><input type="number" id="clearTypeTarget" value="20" min="1"></div>
+        </div>
+        <div class="btn-row"><button class="btn" id="addClearTypeBtn">Add content to track</button></div>
+        <div id="clearTypesList" style="margin-top:16px;display:flex;flex-direction:column;gap:14px;"></div>
+        <div class="empty" id="clearTypesEmpty" style="display:none;">Nothing being tracked yet — add Hard Mode, Abyss, etc. above.</div>
       </div>
     </section>
 
@@ -501,14 +509,6 @@
         </div>
 
         <div id="genOutput"></div>
-      </div>
-
-      <div class="panel">
-        <h3>Who still needs a slot</h3>
-        <table>
-          <thead><tr><th>Player</th><th>Runs played</th><th style="width:40%;">Relative</th></tr></thead>
-          <tbody id="tallyBody"></tbody>
-        </table>
       </div>
     </section>
   </main>
@@ -1274,7 +1274,7 @@ function loadData(){
     const raw = localStorage.getItem(STORE_KEY);
     if(raw) return JSON.parse(raw);
   }catch(e){}
-  return {players:[], slots:[], comps:[], availability:[], displayTz:'Asia/Singapore'};
+  return {players:[], slots:[], comps:[], availability:[], clearTypes:[], displayTz:'Asia/Singapore'};
 }
 function saveData(){
   localStorage.setItem(STORE_KEY, JSON.stringify(DATA));
@@ -1306,7 +1306,7 @@ function initSync(){
   setSyncBadge('connecting');
   db.collection('towerOps').doc('sharedData').onSnapshot(snap=>{
     if(snap.exists){
-      DATA = Object.assign({players:[], slots:[], comps:[], availability:[], displayTz:'Asia/Singapore'}, snap.data());
+      DATA = Object.assign({players:[], slots:[], comps:[], availability:[], clearTypes:[], displayTz:'Asia/Singapore'}, snap.data());
     } else if(!firstSnapshotReceived){
       // first ever load with a fresh Firestore project — seed it with whatever's local
       db.collection('towerOps').doc('sharedData').set(DATA);
@@ -1431,7 +1431,6 @@ document.getElementById('savePlayerBtn').addEventListener('click', ()=>{
     alwaysAvailable: document.getElementById('pAlways').checked,
     usual: document.getElementById('pUsual').value.trim(),
     notes: document.getElementById('pNotes').value.trim(),
-    timesPlayed: Math.max(0, parseInt(document.getElementById('pTimesPlayed').value) || 0),
   };
   if(editingPlayerId){
     DATA.players = DATA.players.map(p=>p.id===editingPlayerId?player:p);
@@ -1451,7 +1450,6 @@ function resetPlayerForm(){
   document.getElementById('pUsual').value='';
   document.getElementById('pNotes').value='';
   document.getElementById('pAlways').checked=false;
-  document.getElementById('pTimesPlayed').value=0;
   document.getElementById('rosterFormTitle').textContent='Add player';
   document.getElementById('savePlayerBtn').textContent='Add player';
   document.getElementById('cancelEditBtn').style.display='none';
@@ -1478,11 +1476,6 @@ function renderRoster(){
       <td><b>${p.name}</b>${p.notes?`<div style="color:var(--paper-dim);font-size:11px;margin-top:2px;">${p.notes}</div>`:''}</td>
       <td>${classesHtml}</td>
       <td>${p.alwaysAvailable?'<span class="badge always">always free</span>':(p.usual?`<span style="color:var(--paper-dim);font-size:12px;">${p.usual}</span>`:'<span style="color:var(--paper-dim);font-size:12px;">—</span>')}</td>
-      <td class="mono">
-        <span id="tp-${p.id}">${p.timesPlayed||0}</span>
-        <button class="rowbtn" data-adjust="-1" data-pid="${p.id}" style="margin-left:6px;">−</button>
-        <button class="rowbtn" data-adjust="1" data-pid="${p.id}">+</button>
-      </td>
       <td style="white-space:nowrap;">
         <button class="rowbtn" data-edit="${p.id}">edit</button>
         <button class="rowbtn del" data-del="${p.id}">remove</button>
@@ -1490,20 +1483,80 @@ function renderRoster(){
     body.appendChild(tr);
   });
   body.querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',()=>editPlayer(b.dataset.edit)));
-  body.querySelectorAll('[data-adjust]').forEach(b=>b.addEventListener('click',()=>{
-    const player = DATA.players.find(p=>p.id===b.dataset.pid);
-    if(!player) return;
-    player.timesPlayed = Math.max(0, (player.timesPlayed||0) + parseInt(b.dataset.adjust));
-    saveData();
-    document.getElementById('tp-'+player.id).textContent = player.timesPlayed;
-    renderResults();
-  }));
   body.querySelectorAll('[data-del]').forEach(b=>b.addEventListener('click',()=>{
     if(confirm('Remove this player from the roster?')){
       DATA.players = DATA.players.filter(p=>p.id!==b.dataset.del);
       DATA.slots.forEach(s=> s.available = (s.available||[]).filter(id=>id!==b.dataset.del));
       saveData(); renderRoster();
     }
+  }));
+  renderClearTypes();
+}
+
+let expandedClearTypeId = null;
+
+document.getElementById('addClearTypeBtn').addEventListener('click', ()=>{
+  const name = document.getElementById('clearTypeName').value.trim();
+  const target = Math.max(1, parseInt(document.getElementById('clearTypeTarget').value)||20);
+  if(!name){ alert('Give this content a name.'); return; }
+  DATA.clearTypes.push({ id: uid(), name, target });
+  saveData();
+  document.getElementById('clearTypeName').value='';
+  document.getElementById('clearTypeTarget').value=20;
+  renderClearTypes();
+});
+
+function renderClearTypes(){
+  const wrap = document.getElementById('clearTypesList');
+  if(!wrap) return;
+  document.getElementById('clearTypesEmpty').style.display = DATA.clearTypes.length ? 'none' : 'block';
+  wrap.innerHTML = DATA.clearTypes.map(ct=>{
+    const clearedPlayers = DATA.players.filter(p=>(p.clears||[]).includes(ct.id));
+    const count = clearedPlayers.length;
+    const pct = Math.min(100, Math.round((count/ct.target)*100));
+    const met = count >= ct.target;
+    const expanded = expandedClearTypeId === ct.id;
+    return `<div class="panel" style="margin-bottom:0;background:var(--ink-3);">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+        <div>
+          <b style="font-size:14.5px;">${ct.name}</b>
+          <div class="mono" style="font-size:12px;color:${met?'var(--jade-light)':'var(--paper-dim)'};margin-top:2px;">${count} / ${ct.target} unique cleared (${pct}%)${met?' — target met! 🎉':''}</div>
+        </div>
+        <div class="btn-row" style="margin:0;">
+          <button class="rowbtn" data-toggle-ct="${ct.id}">${expanded?'hide players':'manage players'}</button>
+          <button class="rowbtn del" data-del-ct="${ct.id}">remove</button>
+        </div>
+      </div>
+      <div class="tally-bar" style="margin-top:8px;"><i style="width:${pct}%;background:${met?'var(--jade-light)':'var(--jade)'};"></i></div>
+      ${expanded ? `<div class="avail-grid" style="margin-top:12px;">` + DATA.players.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(p=>{
+        const checked = (p.clears||[]).includes(ct.id);
+        return `<label class="avail-item ${checked?'checked':''}" style="cursor:pointer;">
+          <span>${p.name}</span>
+          <input type="checkbox" data-ct="${ct.id}" data-pid="${p.id}" ${checked?'checked':''}>
+        </label>`;
+      }).join('') + `</div>` : ''}
+    </div>`;
+  }).join('');
+
+  wrap.querySelectorAll('[data-toggle-ct]').forEach(b=>b.addEventListener('click', ()=>{
+    expandedClearTypeId = expandedClearTypeId===b.dataset.toggleCt ? null : b.dataset.toggleCt;
+    renderClearTypes();
+  }));
+  wrap.querySelectorAll('[data-del-ct]').forEach(b=>b.addEventListener('click', ()=>{
+    const ct = DATA.clearTypes.find(c=>c.id===b.dataset.delCt);
+    if(!confirm(`Stop tracking "${ct?.name}"? This won't un-clear anyone, just removes the tracker.`)) return;
+    DATA.clearTypes = DATA.clearTypes.filter(c=>c.id!==b.dataset.delCt);
+    saveData();
+    renderClearTypes();
+  }));
+  wrap.querySelectorAll('input[type=checkbox][data-ct]').forEach(cb=>cb.addEventListener('change', ()=>{
+    const player = DATA.players.find(p=>p.id===cb.dataset.pid);
+    if(!player) return;
+    const set = new Set(player.clears||[]);
+    if(cb.checked) set.add(cb.dataset.ct); else set.delete(cb.dataset.ct);
+    player.clears = Array.from(set);
+    saveData();
+    renderClearTypes();
   }));
 }
 
@@ -1515,7 +1568,6 @@ function editPlayer(id){
   document.getElementById('pUsual').value = p.usual||'';
   document.getElementById('pNotes').value = p.notes||'';
   document.getElementById('pAlways').checked = !!p.alwaysAvailable;
-  document.getElementById('pTimesPlayed').value = p.timesPlayed||0;
   draftClasses = {};
   p.classes.forEach(c=>draftClasses[c.id]={on:true, primary:!!c.primary});
   renderClassChips();
@@ -1540,7 +1592,7 @@ if(loadBtn) loadBtn.addEventListener('click', ()=>{
   const byName = {};
   DATA.players.forEach(p=>{ byName[p.name.trim().toLowerCase()] = p; });
   if(!byName['ilya']){
-    const newPlayer = { id: uid(), name:'iLYa', classes:[{id:'healer', primary:true}], alwaysAvailable:false, usual:'', notes:'', timesPlayed:0 };
+    const newPlayer = { id: uid(), name:'iLYa', classes:[{id:'healer', primary:true}], alwaysAvailable:false, usual:'', notes:'' };
     DATA.players.push(newPlayer);
     byName['ilya'] = newPlayer;
   }
@@ -2050,8 +2102,6 @@ function generateLineup(){
       const aPrim = isPrimaryForRole(a, roleId) ? 0 : 1;
       const bPrim = isPrimaryForRole(b, roleId) ? 0 : 1;
       if(aPrim !== bPrim) return aPrim - bPrim;
-      const playedDiff = (a.timesPlayed||0) - (b.timesPlayed||0);
-      if(playedDiff !== 0) return playedDiff;
       return Math.random() - 0.5; // shuffle ties so Regenerate can surface different valid picks
     });
     const chosen = eligible.slice(0, n);
@@ -2102,7 +2152,7 @@ function renderLineupUI(){
     let optionsHtml = '<option value="">— none —</option>';
     if(matching.length){
       optionsHtml += matching.slice().sort((a,b)=>a.name.localeCompare(b.name))
-        .map(p=>`<option value="${p.id}" ${p.id===row.playerId?'selected':''}>${p.name}${p.id===row.playerId?'':` (${p.timesPlayed||0} played)`}</option>`).join('');
+        .map(p=>`<option value="${p.id}" ${p.id===row.playerId?'selected':''}>${p.name}</option>`).join('');
     }
     if(offRole.length){
       optionsHtml += `<option disabled>— off-role —</option>`;
@@ -2148,15 +2198,13 @@ function renderLineupUI(){
     ? `<div class="flag warn"><b>Flagged:</b><br>${warnings.join('<br>')}</div>`
     : `<div class="flag ok">Full team, comp requirements met.</div>`;
 
-  html += `<div class="btn-row" style="margin-top:12px;"><button class="btn gold" id="saveRunBtn">Save this run (counts toward tally)</button></div>`;
-
-  const benched = availPlayers.filter(p=>!assignedIds.has(p.id)).slice().sort((a,b)=>(a.timesPlayed||0)-(b.timesPlayed||0));
+  const benched = availPlayers.filter(p=>!assignedIds.has(p.id)).slice().sort((a,b)=>a.name.localeCompare(b.name));
   html += `<h3 style="margin-top:22px;">Also available — not in this lineup (${benched.length})</h3>`;
   if(benched.length){
     html += `<div class="avail-grid" style="margin-top:6px;">` + benched.map(p=>{
       const classesHtml = p.classes.map(c=>`<span class="badge ${badgeClassFor(c.id)}" style="margin-left:3px;">${classLabel(c.id).replace('DPS · ','')}${c.primary?'★':''}</span>`).join('');
       return `<div class="avail-item checked" style="cursor:default;flex-direction:column;align-items:flex-start;gap:4px;">
-        <span style="color:var(--paper);font-weight:600;">${p.name} <span class="mono" style="color:var(--paper-dim);font-weight:400;font-size:10.5px;">(${p.timesPlayed||0} played)</span></span>
+        <span style="color:var(--paper);font-weight:600;">${p.name}</span>
         <span>${classesHtml}</span>
       </div>`;
     }).join('') + `</div>`;
@@ -2165,14 +2213,14 @@ function renderLineupUI(){
   }
 
   const lateIds = (slot.lateJoiners||[]).filter(id=>!assignedIds.has(id));
-  const lateJoiners = DATA.players.filter(p=>lateIds.includes(p.id)).sort((a,b)=>(a.timesPlayed||0)-(b.timesPlayed||0));
+  const lateJoiners = DATA.players.filter(p=>lateIds.includes(p.id)).sort((a,b)=>a.name.localeCompare(b.name));
   if(lateJoiners.length){
     html += `<h3 style="margin-top:22px;color:var(--brass);">Could join late — swap in if the run goes well (${lateJoiners.length})</h3>`;
     html += `<div class="desc" style="margin:0 0 4px 0;">Not free from the start, so they're left out of the auto-lineup — but usable via the dropdowns above if a slot opens up mid-run.</div>`;
     html += `<div class="avail-grid">` + lateJoiners.map(p=>{
       const classesHtml = p.classes.map(c=>`<span class="badge ${badgeClassFor(c.id)}" style="margin-left:3px;">${classLabel(c.id).replace('DPS · ','')}${c.primary?'★':''}</span>`).join('');
       return `<div class="avail-item checked" style="cursor:default;flex-direction:column;align-items:flex-start;gap:4px;border-color:var(--brass-dim);">
-        <span style="color:var(--paper);font-weight:600;">${p.name} <span class="mono" style="color:var(--paper-dim);font-weight:400;font-size:10.5px;">(${p.timesPlayed||0} played)</span></span>
+        <span style="color:var(--paper);font-weight:600;">${p.name}</span>
         <span>${classesHtml}</span>
       </div>`;
     }).join('') + `</div>`;
@@ -2187,33 +2235,10 @@ function renderLineupUI(){
       renderLineupUI();
     });
   });
-  document.getElementById('saveRunBtn').addEventListener('click', ()=>{
-    currentLineup.rows.filter(r=>r.playerId).forEach(r=>{
-      const real = DATA.players.find(pp=>pp.id===r.playerId);
-      if(real) real.timesPlayed = (real.timesPlayed||0)+1;
-    });
-    saveData();
-    renderRoster();
-    renderResults();
-    document.getElementById('saveRunBtn').textContent = 'Saved ✓';
-    document.getElementById('saveRunBtn').disabled = true;
-  });
 }
 
 function renderResults(){
   populateResultSelects();
-  const body = document.getElementById('tallyBody');
-  body.innerHTML='';
-  const maxPlayed = Math.max(1, ...DATA.players.map(p=>p.timesPlayed||0));
-  DATA.players.slice().sort((a,b)=>(a.timesPlayed||0)-(b.timesPlayed||0)).forEach(p=>{
-    const played = p.timesPlayed||0;
-    const pct = Math.round((played/maxPlayed)*100);
-    const tr = document.createElement('tr');
-    tr.innerHTML = `<td>${played===0?`<span style="color:var(--seal);font-weight:600;">${p.name}</span>`:p.name}</td>
-      <td class="mono">${played}</td>
-      <td><div class="tally-bar"><i style="width:${pct}%;"></i></div></td>`;
-    body.appendChild(tr);
-  });
 }
 
 /* ---------------- Export / Import ---------------- */
@@ -2232,7 +2257,7 @@ document.getElementById('importFile').addEventListener('change', (e)=>{
     try{
       const parsed = JSON.parse(reader.result);
       if(confirm('This will replace all current data with the imported file. Continue?')){
-        DATA = Object.assign({players:[],slots:[],comps:[],availability:[],displayTz:'Asia/Singapore'}, parsed);
+        DATA = Object.assign({players:[],slots:[],comps:[],availability:[],clearTypes:[],displayTz:'Asia/Singapore'}, parsed);
         saveData();
         tzSel.value = DATA.displayTz;
         tzSelPublic.value = DATA.displayTz;
