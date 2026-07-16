@@ -1685,7 +1685,10 @@ function playersCoveringWindow(startIso, endIso){
   const end = new Date(endIso).getTime();
   return DATA.players.filter(p=>{
     if(p.alwaysAvailable) return true;
-    return DATA.availability.some(r=> r.playerId===p.id && new Date(r.startUtc).getTime()<=start && new Date(r.endUtc).getTime()>=end);
+    // overlap, not full containment — someone free for any part of this window counts,
+    // so a 90-min slot picks up everyone free at any point across it, not just people
+    // who submitted one continuous window spanning the whole thing.
+    return DATA.availability.some(r=> r.playerId===p.id && new Date(r.startUtc).getTime()<end && new Date(r.endUtc).getTime()>start);
   }).map(p=>p.id);
 }
 
