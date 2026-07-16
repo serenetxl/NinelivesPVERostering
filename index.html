@@ -225,23 +225,68 @@
       <h1>Nine Lives</h1>
       <div class="sub">Tower Ops</div>
     </div>
-    <div class="navlink active" data-tab="roster"><span class="num">01</span> Roster</div>
-    <div class="navlink" data-tab="schedule"><span class="num">02</span> Schedule</div>
-    <div class="navlink" data-tab="comp"><span class="num">03</span> Comp Builder</div>
-    <div class="navlink" data-tab="results"><span class="num">04</span> Lineups</div>
+    <div class="navlink active" data-tab="myavail"><span class="num">·</span> My Availability</div>
+    <div id="adminNav" style="display:none;">
+      <div class="navlink" data-tab="roster"><span class="num">01</span> Roster</div>
+      <div class="navlink" data-tab="schedule"><span class="num">02</span> Schedule</div>
+      <div class="navlink" data-tab="comp"><span class="num">03</span> Comp Builder</div>
+      <div class="navlink" data-tab="results"><span class="num">04</span> Lineups</div>
+    </div>
     <div class="navfoot">
-      <small>Single-file, stored in this browser (localStorage). Export / import JSON to move between devices or back up.</small>
+      <div id="loginBox">
+        <small style="display:block;margin-bottom:6px;">Guild officer? Sign in to manage rosters, schedule &amp; lineups.</small>
+        <input type="text" id="loginEmail" placeholder="username" style="width:100%;margin-bottom:6px;font-size:12px;padding:6px 8px;">
+        <input type="password" id="loginPass" placeholder="password" style="width:100%;margin-bottom:6px;font-size:12px;padding:6px 8px;">
+        <button class="btn ghost" id="loginBtn" style="width:100%;font-size:12px;padding:7px;">Sign in</button>
+        <small id="loginError" style="color:var(--seal);display:none;margin-top:4px;"></small>
+      </div>
+      <div id="userBox" style="display:none;">
+        <small style="display:block;margin-bottom:6px;">Signed in as <span id="userEmail" style="color:var(--brass);"></span></small>
+        <button class="btn ghost" id="logoutBtn" style="width:100%;font-size:12px;padding:7px;">Sign out</button>
+      </div>
+      <small id="syncBadge" style="display:block;margin-top:12px;">● checking sync status…</small>
+      <small style="margin-top:8px;">Export / import JSON to back up or move data manually.</small>
       <div class="btn-row" style="margin-top:10px;">
         <button class="btn ghost" id="exportBtn" style="font-size:11px;padding:6px 10px;">Export</button>
-        <button class="btn ghost" id="importBtn" style="font-size:11px;padding:6px 10px;">Import</button>
+        <button class="btn ghost" id="importBtn" style="font-size:11px;padding:6px 10px;display:none;">Import</button>
       </div>
       <input type="file" id="importFile" style="display:none" accept=".json">
     </div>
   </nav>
 
   <main>
+    <!-- ============ MY AVAILABILITY (public, no login) ============ -->
+    <section class="tab-panel active" id="tab-myavail">
+      <div class="pagehead">
+        <div>
+          <h2>My Availability</h2>
+          <div class="desc">Pick your name and mark yourself free, not free, or joining late for each upcoming slot. No login needed — this updates the shared schedule directly.</div>
+        </div>
+        <div class="field" style="max-width:220px;">
+          <label>Your display timezone</label>
+          <select id="tzSelectPublic"></select>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="field-row">
+          <div class="field" style="max-width:280px;">
+            <label>Who are you?</label>
+            <select id="myName"></select>
+          </div>
+        </div>
+        <div class="empty" id="myNameEmpty" style="display:none;">No players on the roster yet — ask an officer to add you first.</div>
+      </div>
+
+      <div class="panel" id="mySlotsPanel" style="display:none;">
+        <h3>Your slots</h3>
+        <div id="mySlotsGrid" style="display:flex;flex-direction:column;gap:8px;margin-top:10px;"></div>
+        <div class="empty" id="mySlotsEmpty" style="display:none;">No upcoming slots have been added yet — check back once an officer posts one.</div>
+      </div>
+    </section>
+
     <!-- ============ ROSTER ============ -->
-    <section class="tab-panel active" id="tab-roster">
+    <section class="tab-panel" id="tab-roster">
       <div class="pagehead">
         <div>
           <h2>Roster</h2>
@@ -407,9 +452,58 @@
 
 <div class="tooltip" id="tooltip" style="display:none;"></div>
 
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
-/* ---------------- Data layer (localStorage) ---------------- */
+/* ================================================================
+   SHARE THIS TOOL WITH THE GUILD — read this before deploying.
+   Right now this app saves to YOUR browser's localStorage only —
+   if you host this on GitHub Pages as-is, everyone who opens the
+   link gets their OWN empty copy, not a shared one.
+
+   To make it a real shared tool, paste your Firebase project's
+   config into FIREBASE_CONFIG below (Firebase console → Project
+   settings → your web app → SDK setup and configuration → Config).
+   Once a real apiKey is in place, this file automatically syncs
+   all data live through Firestore instead of localStorage — no
+   other code changes needed. Leave it as-is to keep using this
+   tool solo, locally.
+   ================================================================ */
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyDtd0fLBDWeTVhS5AF-5bFT9tG48gQx4_A",
+  authDomain: "ninelivespve.firebaseapp.com",
+  projectId: "ninelivespve",
+  storageBucket: "ninelivespve.firebasestorage.app",
+  messagingSenderId: "733917836323",
+  appId: "1:733917836323:web:3ca5290dd8d2be0c196d96"
+};
+
+/* ================================================================
+   ADMIN LOGINS — simple hardcoded username/password pairs.
+   Add one line per officer. No Firebase console step needed —
+   just edit this list directly and re-upload the file to GitHub.
+   NOTE: since this file is public on GitHub, anyone who views the
+   page source can read these passwords. This is NOT real security,
+   just a way to keep the roster/comp/lineup tabs tidy for regular
+   guild members. Don't reuse a password you care about elsewhere.
+   ================================================================ */
+const ADMIN_LOGINS = {
+  "admin": "ninelives",
+};
+
+
+/* ---------------- Data layer (Firestore, with localStorage fallback) ---------------- */
 const STORE_KEY = 'towerOpsData_v1';
+let db = null;
+let useFirestore = false;
+let firstSnapshotReceived = false;
+try{
+  if(FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.apiKey !== "PASTE_YOUR_API_KEY" && typeof firebase !== 'undefined'){
+    firebase.initializeApp(FIREBASE_CONFIG);
+    db = firebase.firestore();
+    useFirestore = true;
+  }
+}catch(e){ console.warn('Firebase config not valid — falling back to local-only storage.', e); useFirestore = false; }
 const CLASS_DEFS = [
   {id:'healer', label:'Healer', group:'role'},
   {id:'tank', label:'Tank', group:'role'},
@@ -437,8 +531,98 @@ function loadData(){
   }catch(e){}
   return {players:[], slots:[], comps:[], displayTz:'Asia/Singapore'};
 }
-function saveData(){ localStorage.setItem(STORE_KEY, JSON.stringify(DATA)); }
+function saveData(){
+  localStorage.setItem(STORE_KEY, JSON.stringify(DATA));
+  if(useFirestore && db){
+    db.collection('towerOps').doc('sharedData').set(DATA).catch(e=>{
+      console.error('Firestore save failed', e);
+      setSyncBadge('error');
+    });
+  }
+}
 let DATA = loadData();
+
+function setSyncBadge(state){
+  const el = document.getElementById('syncBadge');
+  if(!el) return;
+  if(state==='live') el.innerHTML = '<span style="color:var(--jade-light);">● synced live</span> — everyone sees the same data';
+  else if(state==='error') el.innerHTML = '<span style="color:var(--seal);">● sync error</span> — check your Firebase config/rules';
+  else el.innerHTML = '<span style="color:var(--brass);">● local only</span> — add a Firebase config at the top of the file to share this with the guild';
+}
+
+function renderAll(){
+  renderRoster(); renderComps(); renderSchedule(); renderResults(); renderMyAvailability();
+}
+
+function initSync(){
+  if(!useFirestore || !db){ setSyncBadge('local'); renderAll(); return; }
+  setSyncBadge('live');
+  db.collection('towerOps').doc('sharedData').onSnapshot(snap=>{
+    if(snap.exists){
+      DATA = Object.assign({players:[], slots:[], comps:[], displayTz:'Asia/Singapore'}, snap.data());
+    } else if(!firstSnapshotReceived){
+      // first ever load with a fresh Firestore project — seed it with whatever's local
+      db.collection('towerOps').doc('sharedData').set(DATA);
+    }
+    firstSnapshotReceived = true;
+    tzSel.value = DATA.displayTz || 'Asia/Singapore';
+    if(typeof tzSelPublic !== 'undefined') tzSelPublic.value = DATA.displayTz || 'Asia/Singapore';
+    renderAll();
+  }, err=>{
+    console.error('Firestore sync error', err);
+    setSyncBadge('error');
+  });
+}
+
+/* ---------------- Auth (admin gate — hardcoded, not real security) ---------------- */
+const ADMIN_SESSION_KEY = 'towerOpsAdminUser';
+let isAdmin = false;
+
+function applyAdminUI(){
+  document.getElementById('adminNav').style.display = isAdmin ? 'block' : 'none';
+  document.getElementById('loginBox').style.display = isAdmin ? 'none' : 'block';
+  document.getElementById('userBox').style.display = isAdmin ? 'block' : 'none';
+  document.getElementById('importBtn').style.display = isAdmin ? 'inline-block' : 'none';
+  if(!isAdmin){
+    const activeAdminTab = document.querySelector('#adminNav .navlink.active');
+    if(activeAdminTab){
+      document.querySelectorAll('.navlink').forEach(n=>n.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('active'));
+      document.querySelector('[data-tab="myavail"]').classList.add('active');
+      document.getElementById('tab-myavail').classList.add('active');
+    }
+  }
+}
+
+// restore a previous session (localStorage only, so it's per-browser)
+const savedAdminUser = localStorage.getItem(ADMIN_SESSION_KEY);
+if(savedAdminUser && ADMIN_LOGINS.hasOwnProperty(savedAdminUser)){
+  isAdmin = true;
+  document.getElementById('userEmail').textContent = savedAdminUser;
+}
+applyAdminUI();
+
+document.getElementById('loginBtn').addEventListener('click', ()=>{
+  const username = document.getElementById('loginEmail').value.trim();
+  const pass = document.getElementById('loginPass').value;
+  const errEl = document.getElementById('loginError');
+  errEl.style.display='none';
+  if(ADMIN_LOGINS.hasOwnProperty(username) && ADMIN_LOGINS[username]===pass){
+    isAdmin = true;
+    localStorage.setItem(ADMIN_SESSION_KEY, username);
+    document.getElementById('userEmail').textContent = username;
+    document.getElementById('loginPass').value='';
+    applyAdminUI();
+  } else {
+    errEl.textContent = 'Sign-in failed — check username/password.';
+    errEl.style.display='block';
+  }
+});
+document.getElementById('logoutBtn').addEventListener('click', ()=>{
+  isAdmin = false;
+  localStorage.removeItem(ADMIN_SESSION_KEY);
+  applyAdminUI();
+});
 
 function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
 
@@ -451,6 +635,7 @@ document.querySelectorAll('.navlink').forEach(el=>{
     document.getElementById('tab-'+el.dataset.tab).classList.add('active');
     if(el.dataset.tab==='schedule') renderSchedule();
     if(el.dataset.tab==='results') renderResults();
+    if(el.dataset.tab==='myavail') renderMyAvailability();
   });
 });
 
@@ -580,11 +765,16 @@ function editPlayer(id){
 
 /* ---------------- Schedule ---------------- */
 const tzSel = document.getElementById('tzSelect');
-TIMEZONES.forEach(([id,label])=>{
-  const o = document.createElement('option'); o.value=id; o.textContent=label; tzSel.appendChild(o);
+const tzSelPublic = document.getElementById('tzSelectPublic');
+[tzSel, tzSelPublic].forEach(sel=>{
+  TIMEZONES.forEach(([id,label])=>{
+    const o = document.createElement('option'); o.value=id; o.textContent=label; sel.appendChild(o);
+  });
 });
 tzSel.value = DATA.displayTz || 'Asia/Singapore';
-tzSel.addEventListener('change', ()=>{ DATA.displayTz = tzSel.value; saveData(); renderSchedule(); renderResults(); });
+tzSelPublic.value = DATA.displayTz || 'Asia/Singapore';
+tzSel.addEventListener('change', ()=>{ DATA.displayTz = tzSel.value; tzSelPublic.value = tzSel.value; saveData(); renderSchedule(); renderResults(); renderMyAvailability(); });
+tzSelPublic.addEventListener('change', ()=>{ DATA.displayTz = tzSelPublic.value; tzSel.value = tzSelPublic.value; saveData(); renderSchedule(); renderResults(); renderMyAvailability(); });
 
 function fmtInTz(iso, tz){
   const d = new Date(iso);
@@ -690,6 +880,70 @@ function openSlot(id){
       openSlotId=null; saveData(); renderSchedule();
     }
   };
+}
+
+/* ---------------- My Availability (public self-serve) ---------------- */
+const MY_NAME_KEY = 'towerOpsMyName';
+function renderMyAvailability(){
+  const nameSel = document.getElementById('myName');
+  const prevVal = nameSel.value || localStorage.getItem(MY_NAME_KEY) || '';
+  nameSel.innerHTML = '<option value="">— select your name —</option>' +
+    DATA.players.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(p=>`<option value="${p.id}">${p.name}</option>`).join('');
+  document.getElementById('myNameEmpty').style.display = DATA.players.length ? 'none' : 'block';
+  if(prevVal && DATA.players.some(p=>p.id===prevVal)) nameSel.value = prevVal;
+
+  nameSel.onchange = ()=>{
+    localStorage.setItem(MY_NAME_KEY, nameSel.value);
+    renderMySlots();
+  };
+  renderMySlots();
+}
+
+function renderMySlots(){
+  const pid = document.getElementById('myName').value;
+  const panel = document.getElementById('mySlotsPanel');
+  const grid = document.getElementById('mySlotsGrid');
+  if(!pid){ panel.style.display='none'; return; }
+  panel.style.display='block';
+  const player = DATA.players.find(p=>p.id===pid);
+  if(!player){ panel.style.display='none'; return; }
+  const tz = tzSelPublic.value || DATA.displayTz || 'Asia/Singapore';
+  const sorted = DATA.slots.slice().sort((a,b)=>new Date(a.iso)-new Date(b.iso));
+  document.getElementById('mySlotsEmpty').style.display = sorted.length ? 'none' : 'block';
+  grid.innerHTML = '';
+  sorted.forEach(slot=>{
+    if(!slot.lateJoiners) slot.lateJoiners = [];
+    const isFull = player.alwaysAvailable || (slot.available||[]).includes(pid);
+    const isLate = !isFull && (slot.lateJoiners||[]).includes(pid);
+    const locked = player.alwaysAvailable;
+    const row = document.createElement('div');
+    row.className = 'avail-item' + (isFull||isLate?' checked':'') + (locked?' locked':'');
+    row.innerHTML = `<span>${fmtInTz(slot.iso, tz)}${locked?' (always free)':''}</span>
+      <div class="state-toggle" data-slotid="${slot.id}">
+        <div class="state-btn ${!isFull&&!isLate?'on-full':''} ${locked?'disabled':''}" data-state="none">Not free</div>
+        <div class="state-btn ${isFull?'on-full':''} ${locked?'disabled':''}" data-state="full">Free</div>
+        <div class="state-btn ${isLate?'on-late':''} ${locked?'disabled':''}" data-state="late">Joins late</div>
+      </div>`;
+    grid.appendChild(row);
+  });
+  grid.querySelectorAll('.state-btn:not(.disabled)').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const slotId = btn.parentElement.dataset.slotid;
+      const slot = DATA.slots.find(s=>s.id===slotId);
+      if(!slot) return;
+      const state = btn.dataset.state;
+      const fullSet = new Set(slot.available||[]);
+      const lateSet = new Set(slot.lateJoiners||[]);
+      fullSet.delete(pid); lateSet.delete(pid);
+      if(state==='full') fullSet.add(pid);
+      if(state==='late') lateSet.add(pid);
+      slot.available = Array.from(fullSet);
+      slot.lateJoiners = Array.from(lateSet);
+      saveData();
+      renderMySlots();
+      renderSchedule();
+    });
+  });
 }
 
 /* ---------------- Comp Builder ---------------- */
@@ -1010,7 +1264,8 @@ document.getElementById('importFile').addEventListener('change', (e)=>{
         DATA = Object.assign({players:[],slots:[],comps:[],displayTz:'Asia/Singapore'}, parsed);
         saveData();
         tzSel.value = DATA.displayTz;
-        renderRoster(); renderSchedule(); renderComps(); renderResults();
+        tzSelPublic.value = DATA.displayTz;
+        renderAll();
       }
     }catch(err){ alert('Could not read that file.'); }
   };
@@ -1018,10 +1273,7 @@ document.getElementById('importFile').addEventListener('change', (e)=>{
 });
 
 /* ---------------- Init ---------------- */
-renderRoster();
-renderComps();
-renderSchedule();
-renderResults();
+initSync();
 </script>
 </body>
 </html>
