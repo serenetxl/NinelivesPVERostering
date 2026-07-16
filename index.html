@@ -290,7 +290,7 @@
           <div class="desc">Pick your name, then add the windows of time you're free over the coming weeks — any dates, any hours. No login needed — this updates the shared schedule directly.</div>
         </div>
         <div class="field" style="max-width:220px;">
-          <label>Your display timezone</label>
+          <label>Your display timezone (auto-detected)</label>
           <select id="tzSelectPublic"></select>
         </div>
       </div>
@@ -1269,6 +1269,34 @@ const TIMEZONES = [
   ['UTC','UTC'],
 ];
 
+// Timezone display is a personal, per-browser preference — auto-detected from the device/location,
+// stored in localStorage only, and never synced through Firestore (so one person changing it doesn't
+// change what everyone else sees).
+const MY_TZ_KEY = 'towerOpsMyTz';
+function detectBrowserTz(){
+  try{ return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Singapore'; }
+  catch(e){ return 'Asia/Singapore'; }
+}
+function getPreferredTz(){
+  let tz = localStorage.getItem(MY_TZ_KEY);
+  if(!tz){ tz = detectBrowserTz(); localStorage.setItem(MY_TZ_KEY, tz); }
+  return tz;
+}
+function setPreferredTz(tz){ localStorage.setItem(MY_TZ_KEY, tz); }
+// Friendly label for whatever the browser detected, even if it's not in our curated shortlist
+function tzFriendlyLabel(tz){
+  const known = TIMEZONES.find(t=>t[0]===tz);
+  if(known) return known[1];
+  try{
+    const offsetMin = -new Date().getTimezoneOffset();
+    const sign = offsetMin>=0 ? '+' : '-';
+    const abs = Math.abs(offsetMin);
+    const hh = String(Math.floor(abs/60)).padStart(2,'0');
+    const mm = String(abs%60).padStart(2,'0');
+    return `${tz.replace(/_/g,' ')} (UTC${sign}${hh}:${mm})`;
+  }catch(e){ return tz; }
+}
+
 function loadData(){
   try{
     const raw = localStorage.getItem(STORE_KEY);
@@ -1313,8 +1341,7 @@ function initSync(){
     }
     firstSnapshotReceived = true;
     setSyncBadge('live');
-    tzSel.value = DATA.displayTz || 'Asia/Singapore';
-    if(typeof tzSelPublic !== 'undefined') tzSelPublic.value = DATA.displayTz || 'Asia/Singapore';
+    // NOTE: display timezone is a local browser preference now, not synced from DATA — see setupTzSelectors()
     renderAll();
   }, err=>{
     console.error('Firestore sync error', err);
@@ -1624,10 +1651,20 @@ const tzSelPublic = document.getElementById('tzSelectPublic');
     const o = document.createElement('option'); o.value=id; o.textContent=label; sel.appendChild(o);
   });
 });
-tzSel.value = DATA.displayTz || 'Asia/Singapore';
-tzSelPublic.value = DATA.displayTz || 'Asia/Singapore';
-tzSel.addEventListener('change', ()=>{ DATA.displayTz = tzSel.value; tzSelPublic.value = tzSel.value; saveData(); renderSchedule(); renderResults(); renderMyAvailability(); });
-tzSelPublic.addEventListener('change', ()=>{ DATA.displayTz = tzSelPublic.value; tzSel.value = tzSelPublic.value; saveData(); renderSchedule(); renderResults(); renderMyAvailability(); });
+(function initTzSelectors(){
+  const myTz = getPreferredTz();
+  // if the detected/stored zone isn't in our curated shortlist, add it so it always shows correctly
+  if(!TIMEZONES.some(t=>t[0]===myTz)){
+    [tzSel, tzSelPublic].forEach(sel=>{
+      const o = document.createElement('option'); o.value=myTz; o.textContent = tzFriendlyLabel(myTz) + ' (detected)';
+      sel.insertBefore(o, sel.firstChild);
+    });
+  }
+  tzSel.value = myTz;
+  tzSelPublic.value = myTz;
+})();
+tzSel.addEventListener('change', ()=>{ setPreferredTz(tzSel.value); tzSelPublic.value = tzSel.value; renderSchedule(); renderResults(); renderMyAvailability(); });
+tzSelPublic.addEventListener('change', ()=>{ setPreferredTz(tzSelPublic.value); tzSel.value = tzSelPublic.value; renderSchedule(); renderResults(); renderMyAvailability(); });
 
 function fmtInTz(iso, tz){
   const d = new Date(iso);
@@ -1780,7 +1817,7 @@ function renderMyRanges(){
   document.getElementById('addRangeBtn').style.display = player.alwaysAvailable ? 'none' : 'inline-block';
   document.getElementById('alwaysFreeBtn').style.display = player.alwaysAvailable ? 'none' : 'inline-block';
 
-  const tz = tzSelPublic.value || DATA.displayTz || 'Asia/Singapore';
+  const tz = tzSelPublic.value || getPreferredTz();
   const list = document.getElementById('myRangesList');
   const mine = DATA.availability.filter(r=>r.playerId===pid).sort((a,b)=>new Date(a.startUtc)-new Date(b.startUtc));
   document.getElementById('myRangesEmpty').style.display = (mine.length || player.alwaysAvailable) ? 'none' : 'block';
@@ -1810,7 +1847,7 @@ document.getElementById('addRangeBtn').addEventListener('click', ()=>{
   const start = document.getElementById('myStart').value;
   const end = document.getElementById('myEnd').value;
   if(!date || !start || !end){ alert('Fill in the date and both times.'); return; }
-  const tz = tzSelPublic.value || DATA.displayTz || 'Asia/Singapore';
+  const tz = tzSelPublic.value || getPreferredTz();
   const startUtc = zonedToUtcIso(date, start, tz);
   let endUtc = zonedToUtcIso(date, end, tz);
   if(new Date(endUtc) <= new Date(startUtc)){
@@ -1871,7 +1908,7 @@ function heatColor(ratio){
 }
 
 function buildOverlapData(){
-  const tz = (typeof tzSelPublic!=='undefined' && tzSelPublic.value) || DATA.displayTz || 'Asia/Singapore';
+  const tz = (typeof tzSelPublic!=='undefined' && tzSelPublic.value) || getPreferredTz();
   const days = [];
   const now = new Date();
   for(let i=0;i<OVH_DAYS;i++){
@@ -1906,7 +1943,7 @@ function renderOverlapHeatmap(containerId, adminMode){
   if(DATA.players.length===0){ el.innerHTML = '<div class="empty">Add players to the roster first.</div>'; return; }
   const { days, buckets, grid } = buildOverlapData();
   const maxCount = Math.max(1, DATA.players.length);
-  const tz = (typeof tzSelPublic!=='undefined' && tzSelPublic.value) || DATA.displayTz || 'Asia/Singapore';
+  const tz = (typeof tzSelPublic!=='undefined' && tzSelPublic.value) || getPreferredTz();
 
   let html = `<div class="ovh-wrap"><div class="ovh-grid" style="grid-template-columns:56px repeat(${days.length}, minmax(38px,1fr));">`;
   html += `<div class="ovh-corner"></div>`;
@@ -2259,8 +2296,6 @@ document.getElementById('importFile').addEventListener('change', (e)=>{
       if(confirm('This will replace all current data with the imported file. Continue?')){
         DATA = Object.assign({players:[],slots:[],comps:[],availability:[],clearTypes:[],displayTz:'Asia/Singapore'}, parsed);
         saveData();
-        tzSel.value = DATA.displayTz;
-        tzSelPublic.value = DATA.displayTz;
         renderAll();
       }
     }catch(err){ alert('Could not read that file.'); }
