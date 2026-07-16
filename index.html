@@ -363,6 +363,10 @@
             <label>Always available</label>
             <div style="padding-top:9px;"><input type="checkbox" id="pAlways"> <span style="font-size:12px;color:var(--paper-dim);">yes, any slot</span></div>
           </div>
+          <div class="field" style="max-width:130px;">
+            <label>Runs played</label>
+            <input type="number" id="pTimesPlayed" min="0" value="0">
+          </div>
         </div>
         <div class="field-row">
           <div class="field">
@@ -1427,7 +1431,7 @@ document.getElementById('savePlayerBtn').addEventListener('click', ()=>{
     alwaysAvailable: document.getElementById('pAlways').checked,
     usual: document.getElementById('pUsual').value.trim(),
     notes: document.getElementById('pNotes').value.trim(),
-    timesPlayed: editingPlayerId ? (DATA.players.find(p=>p.id===editingPlayerId)?.timesPlayed || 0) : 0,
+    timesPlayed: Math.max(0, parseInt(document.getElementById('pTimesPlayed').value) || 0),
   };
   if(editingPlayerId){
     DATA.players = DATA.players.map(p=>p.id===editingPlayerId?player:p);
@@ -1447,6 +1451,7 @@ function resetPlayerForm(){
   document.getElementById('pUsual').value='';
   document.getElementById('pNotes').value='';
   document.getElementById('pAlways').checked=false;
+  document.getElementById('pTimesPlayed').value=0;
   document.getElementById('rosterFormTitle').textContent='Add player';
   document.getElementById('savePlayerBtn').textContent='Add player';
   document.getElementById('cancelEditBtn').style.display='none';
@@ -1473,7 +1478,11 @@ function renderRoster(){
       <td><b>${p.name}</b>${p.notes?`<div style="color:var(--paper-dim);font-size:11px;margin-top:2px;">${p.notes}</div>`:''}</td>
       <td>${classesHtml}</td>
       <td>${p.alwaysAvailable?'<span class="badge always">always free</span>':(p.usual?`<span style="color:var(--paper-dim);font-size:12px;">${p.usual}</span>`:'<span style="color:var(--paper-dim);font-size:12px;">—</span>')}</td>
-      <td class="mono">${p.timesPlayed||0}</td>
+      <td class="mono">
+        <span id="tp-${p.id}">${p.timesPlayed||0}</span>
+        <button class="rowbtn" data-adjust="-1" data-pid="${p.id}" style="margin-left:6px;">−</button>
+        <button class="rowbtn" data-adjust="1" data-pid="${p.id}">+</button>
+      </td>
       <td style="white-space:nowrap;">
         <button class="rowbtn" data-edit="${p.id}">edit</button>
         <button class="rowbtn del" data-del="${p.id}">remove</button>
@@ -1481,6 +1490,14 @@ function renderRoster(){
     body.appendChild(tr);
   });
   body.querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',()=>editPlayer(b.dataset.edit)));
+  body.querySelectorAll('[data-adjust]').forEach(b=>b.addEventListener('click',()=>{
+    const player = DATA.players.find(p=>p.id===b.dataset.pid);
+    if(!player) return;
+    player.timesPlayed = Math.max(0, (player.timesPlayed||0) + parseInt(b.dataset.adjust));
+    saveData();
+    document.getElementById('tp-'+player.id).textContent = player.timesPlayed;
+    renderResults();
+  }));
   body.querySelectorAll('[data-del]').forEach(b=>b.addEventListener('click',()=>{
     if(confirm('Remove this player from the roster?')){
       DATA.players = DATA.players.filter(p=>p.id!==b.dataset.del);
@@ -1498,6 +1515,7 @@ function editPlayer(id){
   document.getElementById('pUsual').value = p.usual||'';
   document.getElementById('pNotes').value = p.notes||'';
   document.getElementById('pAlways').checked = !!p.alwaysAvailable;
+  document.getElementById('pTimesPlayed').value = p.timesPlayed||0;
   draftClasses = {};
   p.classes.forEach(c=>draftClasses[c.id]={on:true, primary:!!c.primary});
   renderClassChips();
